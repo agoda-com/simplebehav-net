@@ -5,6 +5,103 @@ namespace SimpleBehav.Tests;
 
 public class ArtifactTests
 {
+    [TestCase("given")]
+    [TestCase("when")]
+    [TestCase("then")]
+    public async Task Scenario_AssertionFails_WritesArtifactsAndRethrowsOriginal(string phase)
+    {
+        var root = Directory.CreateTempSubdirectory("simplebehav-");
+        try
+        {
+            var original = Assert.Throws<AssertionException>(() => Assert.Fail("expected failure"))!;
+            void FailAt(string step)
+            {
+                if (step == phase)
+                    throw original;
+            }
+
+            var scenario = Spec.FromTestMethod("scenario", new TraceAdapter(), root.FullName, "ArtifactTests.cs")
+                .Given(new ScenarioSetup(() => FailAt("given")))
+                .When<object>("action", _ => FailAt("when"))
+                .Then("outcome", new ScenarioAssertion(() => FailAt("then")));
+            var failure = await RecordFailureAsync(scenario);
+
+            var bundlePath = Directory.GetFiles(root.FullName, "bundle.json", SearchOption.AllDirectories).Single();
+            var scenarioDir = Path.GetDirectoryName(bundlePath)!;
+            var cucumber = await File.ReadAllTextAsync(Path.Combine(scenarioDir, "cucumber.json"));
+            var report = await File.ReadAllTextAsync(Path.Combine(Path.GetDirectoryName(scenarioDir)!, "index.html"));
+            var bundle = await File.ReadAllTextAsync(bundlePath);
+            Assert.Multiple(() =>
+            {
+                Assert.That(failure, Is.SameAs(original));
+                Assert.That(failure?.StackTrace, Does.Contain(nameof(FailAt)));
+                Assert.That(bundle, Does.Contain("\"status\": \"fail\""));
+                Assert.That(cucumber, Does.Contain("\"status\": \"failed\""));
+                Assert.That(report, Does.Contain("1 FAILED"));
+                Assert.That(File.Exists(Path.Combine(scenarioDir, "trace.zip")), Is.True);
+                Assert.That(File.Exists(Path.Combine(root.FullName, "trace-viewer", "index.html")), Is.True);
+            });
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static async Task<Exception?> RecordFailureAsync(ThenToken scenario)
+    {
+        try
+        {
+            await scenario;
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex;
+        }
+    }
+
+    private sealed class ScenarioAssertion(Action assert) : IAssertion
+    {
+        public string Label => "outcome";
+
+        public Task RunAsync(ISetupContext context)
+        {
+            assert();
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed record ScenarioSetup(Action Apply) : ISetup
+    {
+        public string Label => "precondition";
+    }
+
+    private sealed class TraceAdapter : ISystemUnderTestBuilder, IScenarioTrace
+    {
+        private sealed class Context : ISetupContext { }
+
+        public Task InitializeAsync() => Task.CompletedTask;
+        public ISetupContext CreateContext() => new Context();
+        public Task ApplyAsync(ISetupContext ctx, ISetup setup)
+        {
+            ((ScenarioSetup)setup).Apply();
+            return Task.CompletedTask;
+        }
+
+        public T Construct<T>(ISetupContext ctx) where T : class => (T)(object)ctx;
+        public Task DisposeAsync() => Task.CompletedTask;
+
+        public Task StartTraceAsync() => Task.CompletedTask;
+        public Task StopTraceAsync(string tracePath) => File.WriteAllTextAsync(tracePath, "recorded trace");
+
+        public void EnsureViewer(string artifactsRoot)
+        {
+            var dir = Directory.CreateDirectory(Path.Combine(artifactsRoot, "trace-viewer"));
+            File.WriteAllText(Path.Combine(dir.FullName, "index.html"), "trace viewer");
+        }
+    }
+
     [Test]
     public async Task EmitAsync_LongShardTitles_DoNotCollapseToTheSameDirectory()
     {
