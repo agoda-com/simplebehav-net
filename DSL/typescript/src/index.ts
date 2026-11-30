@@ -147,8 +147,7 @@ class ScenarioRunner {
 
   async execute(assertions: Array<[string, Assertion]>): Promise<void> {
     const emitter = new ArtifactEmitter(this.scenarioName);
-    let status = "pass";
-    let failureMessage: string | undefined;
+    let failure: { error: unknown } | undefined;
     const context = this.adapter.createContext();
     const trace = isTrace(this.adapter) ? this.adapter : undefined;
     await trace?.startTrace();
@@ -157,19 +156,19 @@ class ScenarioRunner {
       await this.runWhen(context, emitter);
       await this.runThen(context, assertions, emitter);
     } catch (error) {
-      status = "fail";
-      failureMessage = error instanceof Error ? error.message : String(error);
+      failure = { error };
+      const failureMessage = error instanceof Error ? error.message : String(error);
       emitter.add({ type: "Assert", label: `FAILED: ${failureMessage}`, durationMs: 0, error: failureMessage });
     }
 
-    const bundle = emitter.build(status);
+    const bundle = emitter.build(failure ? "fail" : "pass");
     const dir = await emitter.emit(bundle, this.outDir, this.suite);
     const suiteDir = path.dirname(dir);
     const traceViewerBase = `${"../".repeat(this.suite.length)}trace-viewer/index.html`;
     await writeSuiteReport(suiteDir, this.suite[this.suite.length - 1] ?? "suite", traceViewerBase);
     await trace?.stopTrace(path.join(dir, "trace.zip"));
     await trace?.ensureViewer(this.outDir);
-    if (status === "fail") throw new Error(`[simplebehav] "${this.scenarioName}" failed: ${failureMessage}`);
+    if (failure) throw failure.error;
   }
 
   private async runGiven(context: SetupContext, emitter: ArtifactEmitter): Promise<void> {
