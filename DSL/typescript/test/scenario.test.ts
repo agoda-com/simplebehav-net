@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { readFile } from "node:fs/promises";
 import {
   type Assertion,
   type Constructable,
@@ -53,31 +52,61 @@ test("scenario records Given When Then and writes bundle.json", async () => {
   assert.match(html, /Then cart shows the item/);
 });
 
-test("a failed scenario still writes the suite page", async () => {
-  const out = await mkdtemp(path.join(tmpdir(), "simplebehav-"));
-  Spec.configure(new RecordingBuilder(), out, "sample");
-  Spec.testName = "RejectsItem";
-  Spec.suite = ["sample", "Scenario"];
-  Spec.configureScenario = undefined;
+test("failed steps write artifacts and reject with the original value", async (t) => {
+  for (const phase of ["given", "when", "then", "undefined"]) {
+    await t.test(phase, async (t) => {
+      const out = await mkdtemp(path.join(tmpdir(), "simplebehav-"));
+      t.after(() => rm(out, { recursive: true, force: true }));
 
-  await assert.rejects(
-    () => Spec.scenario()
-      .when("user adds the item", Widget, () => undefined)
-      .then("cart shows the item", {
-        label: "cart shows the item",
-        async run() {
-          throw new Error("timeout");
+      const original = phase === "undefined" ? undefined : new assert.AssertionError({ message: "timeout" });
+      const failAt = (step: string) => {
+        if (step === (phase === "undefined" ? "then" : phase)) throw original;
+      };
+      const adapter = Object.assign(new RecordingBuilder(), {
+        async apply() {
+          failAt("given");
         },
-      } satisfies Assertion)
-      .run(),
-    /RejectsItem/,
-  );
+        async startTrace() {},
+        async stopTrace(tracePath: string) {
+          await writeFile(tracePath, "recorded trace");
+        },
+        async ensureViewer(artifactsRoot: string) {
+          const viewer = path.join(artifactsRoot, "trace-viewer");
+          await mkdir(viewer);
+          await writeFile(path.join(viewer, "index.html"), "trace viewer");
+        },
+      });
+      Spec.configure(adapter, out, "sample");
+      Spec.testName = "RejectsItem";
+      Spec.suite = ["sample", "Scenario"];
+      Spec.configureScenario = undefined;
 
-  const pages = await findNamed(out, "index.html");
-  const html = await readFile(pages[0], "utf8");
-  assert.match(html, /1 FAILED/);
-  assert.match(html, /pre-error/);
-  assert.match(html, /data-title="RejectsItem" open/);
+      await assert.rejects(
+        () => Spec.scenario()
+          .given(setup("catalog is stocked"))
+          .when("user adds the item", Widget, () => failAt("when"))
+          .then("cart shows the item", {
+            label: "cart shows the item",
+            async run() {
+              failAt("then");
+            },
+          })
+          .run(),
+        (error: unknown) => Object.is(error, original),
+      );
+
+      const suiteDir = path.join(out, "sample", "Scenario");
+      const scenarioDir = path.join(suiteDir, "rejectsitem");
+      assert.match(await readFile(path.join(scenarioDir, "bundle.json"), "utf8"), /"status": "fail"/);
+      assert.match(await readFile(path.join(scenarioDir, "cucumber.json"), "utf8"), /"status": "failed"/);
+      const html = await readFile(path.join(suiteDir, "index.html"), "utf8");
+      assert.match(html, /1 FAILED/);
+      assert.match(html, /pre-error/);
+      assert.match(html, /data-title="RejectsItem" open/);
+      assert.equal(await readFile(path.join(scenarioDir, "trace.zip"), "utf8"), "recorded trace");
+      assert.equal(await readFile(path.join(out, "trace-viewer", "index.html"), "utf8"), "trace viewer");
+    });
+  }
 });
 
 test("suite page lists scenarios and points at the trace viewer", () => {
