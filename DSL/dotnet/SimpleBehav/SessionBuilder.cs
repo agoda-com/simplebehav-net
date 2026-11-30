@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using SimpleBehav.Reporter;
 
 namespace SimpleBehav;
@@ -112,8 +113,7 @@ internal sealed class ScenarioRunner
     internal async Task ExecuteAsync(IReadOnlyList<(string Label, IAssertion Assertion)> assertions)
     {
         var emitter = new ArtifactEmitter(_scenarioName);
-        var status = "pass";
-        string? failureMessage = null;
+        ExceptionDispatchInfo? failure = null;
         var ctx = _adapter.CreateContext();
 
         if (_adapter is IScenarioTrace trace)
@@ -127,8 +127,8 @@ internal sealed class ScenarioRunner
         }
         catch (Exception ex)
         {
-            status = "fail";
-            failureMessage = ex.Message;
+            failure = ExceptionDispatchInfo.Capture(ex);
+            var failureMessage = ex.Message;
             emitter.AddStep(new ArtifactStep
             {
                 Type = StepType.Assert,
@@ -138,7 +138,7 @@ internal sealed class ScenarioRunner
             });
         }
 
-        var bundle = emitter.Build(status);
+        var bundle = emitter.Build(failure is null ? "pass" : "fail");
         var dir = await emitter.EmitAsync(bundle, _outDir, _suitePath);
 
         var tracePath = Path.Combine(dir, "trace.zip");
@@ -152,8 +152,7 @@ internal sealed class ScenarioRunner
         var traceViewerBase = string.Concat(Enumerable.Repeat("../", _suitePath.Length)) + "trace-viewer/index.html";
         await SuiteReporter.WriteAsync(Path.GetDirectoryName(dir)!, _suitePath[^1], traceViewerBase);
 
-        if (status == "fail")
-            throw new InvalidOperationException($"[simplebehav] \"{_scenarioName}\" failed: {failureMessage}");
+        failure?.Throw();
     }
 
     private async Task RunGivenAsync(ISetupContext ctx, ArtifactEmitter emitter)
