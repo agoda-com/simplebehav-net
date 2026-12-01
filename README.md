@@ -181,7 +181,27 @@ https://<org>.github.io/<repo>/pr-<n>/           → same-repo pull request
 
 Enable **Settings → Pages → Build and deployment → Source: GitHub Actions**. Same-repo pushes and PRs update only their `/{branch}/` (or `/pr-N/`) folder; the rest of the site is preserved.
 
-GitLab users can include the [`ci/livingdoc.yml`](ci/livingdoc.yml) template, which installs `SimpleBehav.SpecGen`, builds the HTML artifact and publishes to Confluence or a per-merge-request Pages review app. In any other CI, run `simplebehav-gen` as shown above and publish the output directory with your static host.
+**GitLab Pages:** include [`ci/livingdoc.yml`](ci/livingdoc.yml). It installs `SimpleBehav.SpecGen`, builds the HTML next to the run reports, publishes a Pages parallel deployment, and optionally pushes Confluence (`allow_failure`). A prior job must leave `artifacts/<Assembly>/…` (+ `trace-viewer/`) as an artifact.
+
+```yaml
+include:
+  - project: 'agoda-com/simplebehav-net'
+    file: '/ci/livingdoc.yml'
+    ref: main
+
+variables:
+  SIMPLEBEHAV_TESTS: tests/MyApp.Tests
+  SIMPLEBEHAV_ARTIFACTS: artifacts
+  # SIMPLEBEHAV_ASSEMBLY: MyApp.Tests   # default: basename of SIMPLEBEHAV_TESTS
+```
+
+```
+$CI_PAGES_URL/latest/livingdoc/          default branch
+$CI_PAGES_URL/mr-<iid>/livingdoc/        merge request
+$CI_PAGES_URL/commit-<sha>/livingdoc/    other branches
+```
+
+Under each prefix: `livingdoc/` (spec) beside `<Assembly>/` (traces). Confluence uses `--confluence-scope main|mr-<iid>` and `--reports-url` pointing at that Pages prefix. Set `CONFLUENCE_BASE_URL`, `CONFLUENCE_USER`, `CONFLUENCE_TOKEN` to enable the Confluence job.
 
 ### Publishing to Confluence
 

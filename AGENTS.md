@@ -36,7 +36,8 @@ dotnet run --project LivingDoc/dotnet/SimpleBehav.SpecGen -- \
   --reports artifacts/SimpleBehav.Tests --results artifacts
 ```
 
-CI publishes that tree to GitHub Pages under `/{branch}/`.
+CI publishes that tree to GitHub Pages under `/{branch}/`.  
+GitLab consumers include [`ci/livingdoc.yml`](ci/livingdoc.yml) → Pages under `/latest/`, `/mr-<iid>/`, or `/commit-<sha>/`.
 
 ---
 
