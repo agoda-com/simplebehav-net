@@ -141,6 +141,18 @@ A scenario's id is `<folders>/<TestFile>/<Method>`, so it survives renames of th
 `[TestCase]` variants roll up into their scenario (it fails if any variant fails). A missing or
 incompatible baseline is skipped rather than failing the build.
 
+**GitHub Pages:** the [Build and Publish](.github/workflows/build.yml) workflow publishes living doc + Playwright traces under a per-branch path (and keeps other branches):
+
+```
+https://<org>.github.io/<repo>/                  → index of available branches
+https://<org>.github.io/<repo>/main/             → default branch
+https://<org>.github.io/<repo>/latest/           → alias of main
+https://<org>.github.io/<repo>/<branch>/         → any pushed branch
+https://<org>.github.io/<repo>/pr-<n>/           → same-repo pull request
+```
+
+Enable **Settings → Pages → Build and deployment → Source: GitHub Actions**. Same-repo pushes and PRs update only their `/{branch}/` (or `/pr-N/`) folder; the rest of the site is preserved.
+
 GitLab users can include the [`ci/livingdoc.yml`](ci/livingdoc.yml) template, which installs `SimpleBehav.SpecGen`, builds the HTML artifact and publishes to Confluence or a per-merge-request Pages review app. In any other CI, run `simplebehav-gen` as shown above and publish the output directory with your static host.
 
 ### Publishing to Confluence
