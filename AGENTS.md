@@ -37,7 +37,7 @@ dotnet run --project LivingDoc/dotnet/SimpleBehav.SpecGen -- \
 ```
 
 CI publishes that tree to GitHub Pages under `/{branch}/`.  
-GitLab consumers include [`ci/livingdoc.yml`](ci/livingdoc.yml) → Pages under `/latest/`, `/mr-<iid>/`, or `/commit-<sha>/`.
+GitLab consumers include [`ci/livingdoc.yml`](ci/livingdoc.yml) (hidden-job template; `extends` `.simplebehav_livingdoc` / `.simplebehav_pages`) → Pages under `/latest/`, `/mr-<iid>/`, or `/commit-<sha>/`.
 
 ---
 

@@ -181,7 +181,7 @@ https://<org>.github.io/<repo>/pr-<n>/           → same-repo pull request
 
 Enable **Settings → Pages → Build and deployment → Source: GitHub Actions**. Same-repo pushes and PRs update only their `/{branch}/` (or `/pr-N/`) folder; the rest of the site is preserved.
 
-**GitLab Pages:** include [`ci/livingdoc.yml`](ci/livingdoc.yml). It installs `SimpleBehav.SpecGen`, builds the HTML next to the run reports, publishes a Pages parallel deployment, and optionally pushes Confluence (`allow_failure`). A prior job must leave `artifacts/<Assembly>/…` (+ `trace-viewer/`) as an artifact.
+**GitLab:** [`ci/livingdoc.yml`](ci/livingdoc.yml) is a **template** of hidden jobs (`.simplebehav_livingdoc`, `.simplebehav_pages`, `.simplebehav_confluence`). Including it adds no runnable jobs — your pipeline `extends` them and owns stages / `needs` / the Pages job name. A prior job must leave `artifacts/<Assembly>/…` (+ `trace-viewer/`) as an artifact.
 
 ```yaml
 include:
@@ -192,7 +192,22 @@ include:
 variables:
   SIMPLEBEHAV_TESTS: tests/MyApp.Tests
   SIMPLEBEHAV_ARTIFACTS: artifacts
-  # SIMPLEBEHAV_ASSEMBLY: MyApp.Tests   # default: basename of SIMPLEBEHAV_TESTS
+
+livingdoc:
+  extends: .simplebehav_livingdoc
+  stage: report
+  needs: [test]
+
+pages:                                 # your Pages job
+  extends: .simplebehav_pages
+  stage: deploy
+  needs: [livingdoc]
+
+# optional:
+# livingdoc:confluence:
+#   extends: .simplebehav_confluence
+#   stage: deploy
+#   needs: [livingdoc]
 ```
 
 ```

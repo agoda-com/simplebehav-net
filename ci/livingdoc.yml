@@ -1,64 +1,50 @@
-# SimpleBehav living documentation → GitLab Pages (+ optional Confluence).
+# SimpleBehav living-doc GitLab CI *template* (hidden jobs only).
+# Including this file does not add runnable jobs — consumers `extends` what they need.
 #
-# Include from a consumer pipeline:
+# Include:
 #
 #   include:
 #     - project: 'agoda-com/simplebehav-net'
 #       file: '/ci/livingdoc.yml'
-#       ref: main          # or a released tag
+#       ref: main
+#     # or: - local: ci/livingdoc.yml
 #
-#   # Or vendored copy:
-#   # - local: ci/livingdoc.yml
+# Wire into your pipeline (you own stages, needs, and the Pages job name):
 #
-# Prerequisites
-# -------------
-# A job in an earlier stage must leave SimpleBehav run output under
-# $SIMPLEBEHAV_ARTIFACTS (default `artifacts`), shaped like:
+#   variables:
+#     SIMPLEBEHAV_TESTS: tests/MyApp.Tests
+#     SIMPLEBEHAV_ARTIFACTS: artifacts
+#     # SIMPLEBEHAV_ASSEMBLY: MyApp.Tests          # default: basename of SIMPLEBEHAV_TESTS
+#     # SIMPLEBEHAV_SPEC_GEN_VERSION: "0.1.12"     # pin SpecGen; empty = latest
+#     # SIMPLEBEHAV_BASELINE: baseline/suite.json
+#
+#   livingdoc:
+#     extends: .simplebehav_livingdoc
+#     stage: report
+#     needs: [test]                    # prior job that artifacts SIMPLEBEHAV_ARTIFACTS
+#
+#   pages:                             # GitLab Pages entry — your job, template config
+#     extends: .simplebehav_pages
+#     stage: deploy
+#     needs: [livingdoc]
+#
+#   livingdoc:confluence:              # optional
+#     extends: .simplebehav_confluence
+#     stage: deploy
+#     needs: [livingdoc]
+#     # CONFLUENCE_BASE_URL / CONFLUENCE_USER / CONFLUENCE_TOKEN as CI/CD variables
+#
+# Prerequisites: a prior job leaves:
 #
 #   artifacts/
 #     trace-viewer/
 #     <Assembly>/…/<suite>/<slug>/{bundle.json,trace.zip}
 #
-# Override variables in the consumer `.gitlab-ci.yml` as needed.
-#
-# Published URL layout (GitLab Pages parallel deployments)
-# --------------------------------------------------------
-#   $CI_PAGES_URL/latest/…                 default branch
-#   $CI_PAGES_URL/mr-<iid>/…               merge request
-#   $CI_PAGES_URL/commit-<sha>/…           other branches
-#
-# Under each prefix (contents of `public/` for that deployment):
-#   livingdoc/                 SpecGen HTML (suite.json, graph, features)
-#   <Assembly>/…               Playwright reports + traces
-#   trace-viewer/              Playwright Trace Viewer assets
-#
-# Logical tree (as documented in the README):
-#   public/<latest | mr/<iid> | commit/<sha>>/{livingdoc,<Assembly>}
-# GitLab path_prefix cannot contain `/`, so MR/commit use `mr-<iid>` /
-# `commit-<sha>` while still keeping livingdoc beside the assembly reports.
+# Published layout (with Pages parallel path_prefix from .simplebehav_pages):
+#   $CI_PAGES_URL/latest|mr-<iid>|commit-<sha>/livingdoc/
+#   $CI_PAGES_URL/…/<Assembly>/…   (traces beside the spec)
 
-variables:
-  SIMPLEBEHAV_TESTS:
-    value: "tests"
-    description: "Directory of C# / Kotlin / TypeScript scenario sources for --livingdoc."
-  SIMPLEBEHAV_ARTIFACTS:
-    value: "artifacts"
-    description: "Root of SimpleBehav run artifacts (bundle.json / trace.zip / trace-viewer)."
-  SIMPLEBEHAV_ASSEMBLY:
-    value: ""
-    description: "Assembly / suite folder under artifacts. Empty → basename of SIMPLEBEHAV_TESTS."
-  SIMPLEBEHAV_SPEC_GEN_VERSION:
-    value: ""
-    description: "Pin SimpleBehav.SpecGen tool version. Empty → latest from NuGet."
-  SIMPLEBEHAV_BASELINE:
-    value: ""
-    description: "Optional path to a previous suite.json for --baseline."
-  SIMPLEBEHAV_CONFLUENCE_NAME:
-    value: ""
-    description: "Optional --confluence-name when several projects share one Confluence space."
-  SIMPLEBEHAV_CONFLUENCE_SPACE:
-    value: "SimpleBehav"
-    description: "Confluence space key or exact name."
+# ── shared helpers (anchors) ──────────────────────────────────────────────────
 
 .simplebehav_scope_script: &simplebehav_scope_script |
   set -euo pipefail
@@ -75,25 +61,43 @@ variables:
     export SIMPLEBEHAV_PAGES_PREFIX="commit-${CI_COMMIT_SHORT_SHA}"
     export SIMPLEBEHAV_CONFLUENCE_SCOPE="main"
   fi
+  : "${SIMPLEBEHAV_TESTS:=tests}"
+  : "${SIMPLEBEHAV_ARTIFACTS:=artifacts}"
+  : "${SIMPLEBEHAV_ASSEMBLY:=}"
+  : "${SIMPLEBEHAV_SPEC_GEN_VERSION:=}"
+  : "${SIMPLEBEHAV_BASELINE:=}"
+  : "${SIMPLEBEHAV_CONFLUENCE_SPACE:=SimpleBehav}"
+  : "${SIMPLEBEHAV_CONFLUENCE_NAME:=}"
   if [ -z "${SIMPLEBEHAV_ASSEMBLY}" ]; then
     SIMPLEBEHAV_ASSEMBLY="$(basename "${SIMPLEBEHAV_TESTS}")"
     export SIMPLEBEHAV_ASSEMBLY
   fi
   echo "Pages prefix=/${SIMPLEBEHAV_PAGES_PREFIX}/ (scope ${SIMPLEBEHAV_SCOPE_DIR}) assembly=${SIMPLEBEHAV_ASSEMBLY}"
 
-.simplebehav_livingdoc_rules: &simplebehav_livingdoc_rules
-  - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-  - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-  - if: $CI_COMMIT_BRANCH
+.simplebehav_install_specgen: &simplebehav_install_specgen |
+  set -euo pipefail
+  TOOL_ARGS=()
+  if [ -n "${SIMPLEBEHAV_SPEC_GEN_VERSION:-}" ]; then
+    TOOL_ARGS+=(--version "${SIMPLEBEHAV_SPEC_GEN_VERSION}")
+  fi
+  dotnet tool install --tool-path .tools SimpleBehav.SpecGen "${TOOL_ARGS[@]+"${TOOL_ARGS[@]}"}"
+  export PATH="${CI_PROJECT_DIR}/.tools:${PATH}"
 
-# Generate livingdoc HTML next to the run reports. Parallel deploy path_prefix
-# supplies /latest|mr-N|commit-SHA/; public/ is the root of that prefix.
-simplebehav:livingdoc:
-  stage: .post
+# ── templates (hidden — extend these) ─────────────────────────────────────────
+
+# Build SpecGen HTML next to run reports under public/.
+# path_prefix (on .simplebehav_pages) supplies /latest|mr-N|commit-SHA/.
+.simplebehav_livingdoc:
   image: mcr.microsoft.com/dotnet/sdk:8.0
-  rules: *simplebehav_livingdoc_rules
+  variables:
+    SIMPLEBEHAV_TESTS: "tests"
+    SIMPLEBEHAV_ARTIFACTS: "artifacts"
+    SIMPLEBEHAV_ASSEMBLY: ""
+    SIMPLEBEHAV_SPEC_GEN_VERSION: ""
+    SIMPLEBEHAV_BASELINE: ""
   script:
     - *simplebehav_scope_script
+    - *simplebehav_install_specgen
     - |
       set -euo pipefail
       if [ ! -d "${SIMPLEBEHAV_TESTS}" ]; then
@@ -110,13 +114,6 @@ simplebehav:livingdoc:
         echo "Set SIMPLEBEHAV_ASSEMBLY to the suite folder under artifacts/." >&2
         exit 1
       fi
-
-      TOOL_ARGS=()
-      if [ -n "${SIMPLEBEHAV_SPEC_GEN_VERSION}" ]; then
-        TOOL_ARGS+=(--version "${SIMPLEBEHAV_SPEC_GEN_VERSION}")
-      fi
-      dotnet tool install --tool-path .tools SimpleBehav.SpecGen "${TOOL_ARGS[@]+"${TOOL_ARGS[@]}"}"
-      export PATH="${CI_PROJECT_DIR}/.tools:${PATH}"
 
       rm -rf public
       mkdir -p public/livingdoc
@@ -156,14 +153,10 @@ simplebehav:livingdoc:
       dotenv: simplebehav.env
     expire_in: 1 week
 
-# Publish only this pipeline's scope; other prefixes stay via parallel deployments.
-pages:
-  stage: .post
+# Config for *your* Pages job. Extend from a job named `pages` (or any name with
+# `pages:` publish config). Does not invent a Pages job by itself.
+.simplebehav_pages:
   image: alpine:3.20
-  needs:
-    - job: simplebehav:livingdoc
-      artifacts: true
-  rules: *simplebehav_livingdoc_rules
   script:
     - echo "Publishing /${SIMPLEBEHAV_PAGES_PREFIX}/ → ${CI_PAGES_URL}/${SIMPLEBEHAV_PAGES_PREFIX}/livingdoc/"
   pages:
@@ -176,33 +169,23 @@ pages:
     name: livingdoc/$SIMPLEBEHAV_PAGES_PREFIX
     url: $CI_PAGES_URL/$SIMPLEBEHAV_PAGES_PREFIX/livingdoc/
 
-# Optional Confluence publish. Credentials: CONFLUENCE_BASE_URL, CONFLUENCE_USER, CONFLUENCE_TOKEN.
-# allow_failure — a Confluence outage must not fail the pipeline.
-simplebehav:confluence:
-  stage: .post
+# Optional Confluence publish. allow_failure so an outage does not fail the pipeline.
+# Credentials (CI/CD variables only): CONFLUENCE_BASE_URL, CONFLUENCE_USER, CONFLUENCE_TOKEN.
+.simplebehav_confluence:
   image: mcr.microsoft.com/dotnet/sdk:8.0
   allow_failure: true
-  needs:
-    - job: simplebehav:livingdoc
-      artifacts: true
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  variables:
+    SIMPLEBEHAV_CONFLUENCE_SPACE: "SimpleBehav"
+    SIMPLEBEHAV_CONFLUENCE_NAME: ""
   script:
     - *simplebehav_scope_script
+    - *simplebehav_install_specgen
     - |
       set -euo pipefail
       if [ -z "${CONFLUENCE_BASE_URL:-}" ] || [ -z "${CONFLUENCE_USER:-}" ] || [ -z "${CONFLUENCE_TOKEN:-}" ]; then
         echo "Skipping Confluence: set CONFLUENCE_BASE_URL, CONFLUENCE_USER, CONFLUENCE_TOKEN."
         exit 0
       fi
-
-      TOOL_ARGS=()
-      if [ -n "${SIMPLEBEHAV_SPEC_GEN_VERSION}" ]; then
-        TOOL_ARGS+=(--version "${SIMPLEBEHAV_SPEC_GEN_VERSION}")
-      fi
-      dotnet tool install --tool-path .tools SimpleBehav.SpecGen "${TOOL_ARGS[@]+"${TOOL_ARGS[@]}"}"
-      export PATH="${CI_PROJECT_DIR}/.tools:${PATH}"
 
       OUT="confluence-out"
       mkdir -p "${OUT}"
