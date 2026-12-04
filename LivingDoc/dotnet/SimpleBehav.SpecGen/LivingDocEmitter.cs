@@ -133,7 +133,25 @@ public static class LivingDocEmitter
 
         if (diff is not null) sb.Append(DiffSection(diff));
 
+        // Wide: list | spec | trace. Medium/narrow: picker + spec and trace together
+        // (side-by-side or stacked) so Given/When/Then stay visible with the evidence.
         sb.AppendLine("<div class=\"screen\">");
+        sb.AppendLine("<label class=\"picker-wrap\" for=\"scenario-picker\">Scenario");
+        sb.AppendLine("<select id=\"scenario-picker\" class=\"picker\" aria-label=\"Scenario\">");
+        foreach (var feature in features)
+        {
+            var groupLabel = Humanize(feature.Name.Replace("Tests", ""));
+            if (features.Count > 1) sb.AppendLine($"<optgroup label=\"{Esc(groupLabel)}\">");
+            foreach (var scenario in feature.Scenarios)
+            {
+                var result = byId[$"{feature.PagePath}/{scenario.MethodName}"];
+                var id = single is null ? SpecDomId(feature, scenario) : scenario.MethodName;
+                sb.AppendLine($"<option value=\"{Esc(id)}\">{Esc(Humanize(scenario.MethodName))} ({Esc(result.Status)})</option>");
+            }
+            if (features.Count > 1) sb.AppendLine("</optgroup>");
+        }
+        sb.AppendLine("</select></label>");
+
         sb.AppendLine("<nav class=\"list\" aria-label=\"Scenarios\">");
         foreach (var feature in features)
         {
@@ -144,6 +162,7 @@ public static class LivingDocEmitter
         }
         sb.AppendLine("</nav>");
 
+        sb.AppendLine("<div class=\"detail\">");
         sb.AppendLine("<div class=\"spec-pane\">");
         foreach (var feature in features)
         {
@@ -153,8 +172,13 @@ public static class LivingDocEmitter
         sb.AppendLine("</div>");
 
         sb.AppendLine("<div class=\"trace-pane\">");
+        sb.AppendLine("<div class=\"trace-toolbar\">");
+        sb.AppendLine("<span class=\"trace-label\">Trace</span>");
+        sb.AppendLine("<a id=\"open-trace\" class=\"open-trace\" href=\"#\" target=\"_blank\" rel=\"noopener\" hidden>Open in new tab</a>");
+        sb.AppendLine("</div>");
         sb.AppendLine("<p id=\"trace-empty\" class=\"empty\">No trace for this scenario.</p>");
         sb.AppendLine("<iframe id=\"trace-viewer\" title=\"Playwright trace\" hidden></iframe>");
+        sb.AppendLine("</div>");
         sb.AppendLine("</div>");
         sb.AppendLine("</div>");
         sb.AppendLine(ViewerScript());
@@ -245,12 +269,15 @@ public static class LivingDocEmitter
         const specs = [...document.querySelectorAll(".spec")];
         const frame = document.getElementById("trace-viewer");
         const empty = document.getElementById("trace-empty");
+        const openTrace = document.getElementById("open-trace");
+        const picker = document.getElementById("scenario-picker");
 
         function select(pick) {
           if (!pick) return;
           const id = pick.dataset.spec;
           specs.forEach(spec => spec.classList.toggle("active", spec.id === id));
           picks.forEach(item => item.classList.toggle("selected", item === pick));
+          if (picker && picker.value !== id) picker.value = id;
           const slug = pick.dataset.slug || "";
           const report = pick.dataset.report || "";
           const viewer = pick.dataset.viewer || "";
@@ -258,6 +285,7 @@ public static class LivingDocEmitter
             frame.hidden = true;
             frame.removeAttribute("src");
             empty.hidden = false;
+            if (openTrace) { openTrace.hidden = true; openTrace.removeAttribute("href"); }
             return;
           }
           const trace = new URL(report + slug + "/trace.zip", window.location.href);
@@ -266,6 +294,7 @@ public static class LivingDocEmitter
           empty.hidden = true;
           frame.hidden = false;
           if (frame.src !== view.href) frame.src = view.href;
+          if (openTrace) { openTrace.hidden = false; openTrace.href = view.href; }
         }
 
         picks.forEach(pick => pick.addEventListener("click", (event) => {
@@ -274,6 +303,12 @@ public static class LivingDocEmitter
           history.replaceState(null, "", "#" + pick.dataset.spec);
           select(pick);
         }));
+        if (picker) picker.addEventListener("change", () => {
+          const pick = picks.find(p => p.dataset.spec === picker.value);
+          if (!pick) return;
+          history.replaceState(null, "", "#" + pick.dataset.spec);
+          select(pick);
+        });
         document.querySelectorAll(".trace-variant").forEach(button => button.addEventListener("click", () => {
           const pick = document.querySelector(".pick.selected");
           if (!pick) return;
@@ -397,22 +432,45 @@ public static class LivingDocEmitter
   .changes ul { list-style:none; margin:0; padding:0; } .changes li { padding:3px 0; }
   .cases, .note, .empty { color:var(--muted); font-size:12px; margin:8px 0 0; }
   .trace-variant { margin:8px 6px 0 0; font:inherit; font-size:12px; padding:2px 8px; border:1px solid var(--border); border-radius:20px; background:#fff; cursor:pointer; }
-  .screen { display:grid; grid-template-columns:240px minmax(260px, 360px) minmax(0, 1fr); gap:12px; height:calc(100vh - 58px); }
-  .list { overflow:auto; }
+  .screen { display:grid; grid-template-columns:240px minmax(0, 1fr); gap:12px; height:calc(100vh - 58px); min-height:0; }
+  .picker-wrap { display:none; }
+  .list { overflow:auto; min-height:0; }
+  .detail { display:grid; grid-template-columns:minmax(260px, 360px) minmax(0, 1fr); gap:12px; min-width:0; min-height:0; }
+  .trace-toolbar { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
+  .trace-label { font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.02em; }
+  .open-trace { font-size:12px; color:var(--accent); font-weight:600; }
   .group { margin:12px 0 4px; font-size:12px; color:var(--muted); }
   .pick { display:block; padding:8px 10px; border:1px solid transparent; border-radius:6px; margin-bottom:4px; }
   .pick:hover { background:var(--alt); }
   .pick.selected { border-color:var(--accent); background:var(--info-bg); }
   .spec { display:none; }
   .spec.active { display:block; }
-  .spec-pane, .trace-pane { min-width:0; }
-  .spec-pane { overflow:auto; border:1px solid var(--border); border-radius:6px; padding:12px 14px; }
-  .trace-pane { display:flex; flex-direction:column; }
-  #trace-viewer { flex:1; width:100%; border:1px solid var(--border); border-radius:6px; background:var(--alt); }
+  .spec-pane, .trace-pane { min-width:0; min-height:0; }
+  .spec-pane { overflow:auto; border:1px solid var(--border); border-radius:6px; padding:12px 14px; background:#fff; }
+  .spec-pane .steps li { color:var(--text); }
+  .trace-pane { display:flex; flex-direction:column; min-height:0; }
+  #trace-viewer { flex:1; width:100%; border:1px solid var(--border); border-radius:6px; background:var(--alt); min-height:0; }
   {{NavCss}}
-  @media (max-width: 900px) {
-    .screen { grid-template-columns:1fr; height:auto; }
-    #trace-viewer { height:70vh; }
+  /* Tablet / side panel: picker + Spec | Trace side by side (both visible). */
+  @media (max-width: 1199px) {
+    main { padding:10px 12px 12px; height:calc(100dvh - 44px); display:flex; flex-direction:column; min-height:0; }
+    .subtitle { margin:0 0 8px; flex:0 0 auto; }
+    .changes { flex:0 0 auto; max-height:18vh; overflow:auto; margin-bottom:8px; }
+    .screen { display:flex; flex-direction:column; gap:10px; flex:1; min-height:0; height:auto; }
+    .list { display:none; }
+    .picker-wrap { display:flex; flex-direction:column; gap:4px; font-size:12px; font-weight:600; color:var(--muted); flex:0 0 auto; }
+    .picker { font:inherit; font-size:14px; font-weight:500; color:var(--text); padding:8px 10px; border:1px solid var(--border); border-radius:6px; background:#fff; width:100%; }
+    .detail { display:grid; grid-template-columns:minmax(220px, 34%) minmax(0, 1fr); gap:10px; flex:1; min-height:0; }
+    .spec-pane { padding:10px 12px; }
+    .spec-pane h2 { font-size:14px; margin:0 0 8px; }
+    .steps li { padding:2px 0; font-size:13px; }
+  }
+  /* Phone: picker + Spec above Trace, both on screen. */
+  @media (max-width: 720px) {
+    .detail { display:flex; flex-direction:column; gap:8px; }
+    .spec-pane { flex:0 1 auto; max-height:min(38vh, 280px); }
+    .trace-pane { flex:1 1 auto; min-height:42vh; }
+    #trace-viewer { min-height:42vh; }
   }
 </style>
 </head>

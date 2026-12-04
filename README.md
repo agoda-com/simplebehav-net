@@ -29,7 +29,35 @@ The Given / When / Then chain is the same in each language. Each language keeps 
 
 Why this suits agents: no step-binding layer to get wrong, about half the tokens per scenario of
 Gherkin ([comparison](docs/comparison.md)), and the C# compiler validates the structure
-of anything an agent writes.
+of anything an agent writes. Agent workflow and hard rules: [AGENTS.md](AGENTS.md).
+
+---
+
+## Repository layout
+
+Folders are **capability-first**; languages nest underneath. That keeps ports of the same idea side by side.
+
+```text
+DSL/{dotnet,kotlin,typescript}           core Given / When / Then DSL
+Playwright/{dotnet,kotlin,typescript}    browser / SUT adapter
+Ktor/kotlin                              Kotlin HTTP host adapter
+LivingDoc/dotnet                         simplebehav-gen (living doc + stubs)
+tests/SimpleBehav.Tests                  .NET scenarios (demo + library tests)
+kotlin/                                  Gradle root only — wires the */kotlin projects
+SimpleBehav.sln                          .NET solution root
+.agents/skills/                          skills shipped with / for agents
+docs/                                    design, glossary, comparison
+.github/workflows/                       build, NuGet, GitHub Pages under /{branch}/
+```
+
+| Kind | Path | Role |
+|---|---|---|
+| Capability | `DSL/`, `Playwright/`, `Ktor/`, `LivingDoc/` | Product surface, one folder per concern |
+| Language leaf | `…/dotnet`, `…/kotlin`, `…/typescript` | Implementation for that capability |
+| Toolchain root | `SimpleBehav.sln`, `kotlin/`, `*/typescript/package.json` | Where you build/test that language |
+| Agent entry | [AGENTS.md](AGENTS.md), `.agents/skills/` | How agents author and revise scenarios |
+
+`kotlin/` is **not** where Kotlin sources live; `settings.gradle.kts` there points at `DSL/kotlin`, `Playwright/kotlin`, and `Ktor/kotlin`. Generated sites belong in `_site/` or `out/` — never a top-level `livingdoc/` on macOS, which collides with `LivingDoc/`.
 
 ---
 
@@ -141,7 +169,54 @@ A scenario's id is `<folders>/<TestFile>/<Method>`, so it survives renames of th
 `[TestCase]` variants roll up into their scenario (it fails if any variant fails). A missing or
 incompatible baseline is skipped rather than failing the build.
 
-GitLab users can include the [`ci/livingdoc.yml`](ci/livingdoc.yml) template, which installs `SimpleBehav.SpecGen`, builds the HTML artifact and publishes to Confluence or a per-merge-request Pages review app. In any other CI, run `simplebehav-gen` as shown above and publish the output directory with your static host.
+**GitHub Pages:** the [Build and Publish](.github/workflows/build.yml) workflow publishes living doc + Playwright traces under a per-branch path (and keeps other branches):
+
+```
+https://<org>.github.io/<repo>/                  → index of available branches
+https://<org>.github.io/<repo>/main/             → default branch
+https://<org>.github.io/<repo>/latest/           → alias of main
+https://<org>.github.io/<repo>/<branch>/         → any pushed branch
+https://<org>.github.io/<repo>/pr-<n>/           → same-repo pull request
+```
+
+Enable **Settings → Pages → Build and deployment → Source: GitHub Actions**. Same-repo pushes and PRs update only their `/{branch}/` (or `/pr-N/`) folder; the rest of the site is preserved.
+
+**GitLab:** [`ci/livingdoc.yml`](ci/livingdoc.yml) is a **template** of hidden jobs (`.simplebehav_livingdoc`, `.simplebehav_pages`, `.simplebehav_confluence`). Including it adds no runnable jobs — your pipeline `extends` them and owns stages / `needs` / the Pages job name. A prior job must leave `artifacts/<Assembly>/…` (+ `trace-viewer/`) as an artifact.
+
+```yaml
+include:
+  - project: 'agoda-com/simplebehav-net'
+    file: '/ci/livingdoc.yml'
+    ref: main
+
+variables:
+  SIMPLEBEHAV_TESTS: tests/MyApp.Tests
+  SIMPLEBEHAV_ARTIFACTS: artifacts
+
+livingdoc:
+  extends: .simplebehav_livingdoc
+  stage: report
+  needs: [test]
+
+pages:                                 # your Pages job
+  extends: .simplebehav_pages
+  stage: deploy
+  needs: [livingdoc]
+
+# optional:
+# livingdoc:confluence:
+#   extends: .simplebehav_confluence
+#   stage: deploy
+#   needs: [livingdoc]
+```
+
+```
+$CI_PAGES_URL/latest/livingdoc/          default branch
+$CI_PAGES_URL/mr-<iid>/livingdoc/        merge request
+$CI_PAGES_URL/commit-<sha>/livingdoc/    other branches
+```
+
+Under each prefix: `livingdoc/` (spec) beside `<Assembly>/` (traces). Confluence uses `--confluence-scope main|mr-<iid>` and `--reports-url` pointing at that Pages prefix. Set `CONFLUENCE_BASE_URL`, `CONFLUENCE_USER`, `CONFLUENCE_TOKEN` to enable the Confluence job.
 
 ### Publishing to Confluence
 
@@ -175,6 +250,7 @@ Other `simplebehav-gen` modes: `simplebehav-gen <Tests.cs> --out <dir>` (single-
 
 | Page | What it covers |
 |---|---|
+| [AGENTS.md](AGENTS.md) | Layout, stub-first Given/When/Then, revise from `git diff` |
 | [Why SimpleBehav](docs/why.md) | The cost of a separate feature file and step bindings |
 | [Design](docs/design.md) | What the library includes, how a scenario is built, how the library is tested |
 | [Comparison](docs/comparison.md) | File, line, and token counts against Reqnroll |

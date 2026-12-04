@@ -81,6 +81,8 @@ public class LivingDocTests
 
             var index = await File.ReadAllTextAsync(Path.Combine(outDir, "index.html"));
             Assert.That(index, Does.Contain("href=\"#Booking_SampleTests_Plain_Scenario\"").And.Contain("id=\"trace-viewer\""));
+            Assert.That(index, Does.Contain("id=\"scenario-picker\"").And.Contain("id=\"open-trace\"")
+                .And.Contain("class=\"spec-pane\"").And.Contain("class=\"trace-pane\""));
 
             var graph = await File.ReadAllTextAsync(Path.Combine(outDir, GraphEmitter.FileName));
             Assert.That(graph, Does.Contain("flowchart LR"));

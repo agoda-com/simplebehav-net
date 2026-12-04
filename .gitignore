@@ -13,6 +13,8 @@ dist/
 
 # Test artifacts
 artifacts/
+_site/
+out/
 
 # Playwright driver cache
 .playwright/

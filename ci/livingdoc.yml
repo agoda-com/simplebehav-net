@@ -1,0 +1,209 @@
+# SimpleBehav living-doc GitLab CI *template* (hidden jobs only).
+# Including this file does not add runnable jobs — consumers `extends` what they need.
+#
+# Include:
+#
+#   include:
+#     - project: 'agoda-com/simplebehav-net'
+#       file: '/ci/livingdoc.yml'
+#       ref: main
+#     # or: - local: ci/livingdoc.yml
+#
+# Wire into your pipeline (you own stages, needs, and the Pages job name):
+#
+#   variables:
+#     SIMPLEBEHAV_TESTS: tests/MyApp.Tests
+#     SIMPLEBEHAV_ARTIFACTS: artifacts
+#     # SIMPLEBEHAV_ASSEMBLY: MyApp.Tests          # default: basename of SIMPLEBEHAV_TESTS
+#     # SIMPLEBEHAV_SPEC_GEN_VERSION: "0.1.12"     # pin SpecGen; empty = latest
+#     # SIMPLEBEHAV_BASELINE: baseline/suite.json
+#
+#   livingdoc:
+#     extends: .simplebehav_livingdoc
+#     stage: report
+#     needs: [test]                    # prior job that artifacts SIMPLEBEHAV_ARTIFACTS
+#
+#   pages:                             # GitLab Pages entry — your job, template config
+#     extends: .simplebehav_pages
+#     stage: deploy
+#     needs: [livingdoc]
+#
+#   livingdoc:confluence:              # optional
+#     extends: .simplebehav_confluence
+#     stage: deploy
+#     needs: [livingdoc]
+#     # CONFLUENCE_BASE_URL / CONFLUENCE_USER / CONFLUENCE_TOKEN as CI/CD variables
+#
+# Prerequisites: a prior job leaves:
+#
+#   artifacts/
+#     trace-viewer/
+#     <Assembly>/…/<suite>/<slug>/{bundle.json,trace.zip}
+#
+# Published layout (with Pages parallel path_prefix from .simplebehav_pages):
+#   $CI_PAGES_URL/latest|mr-<iid>|commit-<sha>/livingdoc/
+#   $CI_PAGES_URL/…/<Assembly>/…   (traces beside the spec)
+
+# ── shared helpers (anchors) ──────────────────────────────────────────────────
+
+.simplebehav_scope_script: &simplebehav_scope_script |
+  set -euo pipefail
+  if [ -n "${CI_MERGE_REQUEST_IID:-}" ]; then
+    export SIMPLEBEHAV_SCOPE_DIR="mr/${CI_MERGE_REQUEST_IID}"
+    export SIMPLEBEHAV_PAGES_PREFIX="mr-${CI_MERGE_REQUEST_IID}"
+    export SIMPLEBEHAV_CONFLUENCE_SCOPE="mr-${CI_MERGE_REQUEST_IID}"
+  elif [ "${CI_COMMIT_BRANCH:-}" = "${CI_DEFAULT_BRANCH:-}" ]; then
+    export SIMPLEBEHAV_SCOPE_DIR="latest"
+    export SIMPLEBEHAV_PAGES_PREFIX="latest"
+    export SIMPLEBEHAV_CONFLUENCE_SCOPE="main"
+  else
+    export SIMPLEBEHAV_SCOPE_DIR="commit/${CI_COMMIT_SHORT_SHA}"
+    export SIMPLEBEHAV_PAGES_PREFIX="commit-${CI_COMMIT_SHORT_SHA}"
+    export SIMPLEBEHAV_CONFLUENCE_SCOPE="main"
+  fi
+  : "${SIMPLEBEHAV_TESTS:=tests}"
+  : "${SIMPLEBEHAV_ARTIFACTS:=artifacts}"
+  : "${SIMPLEBEHAV_ASSEMBLY:=}"
+  : "${SIMPLEBEHAV_SPEC_GEN_VERSION:=}"
+  : "${SIMPLEBEHAV_BASELINE:=}"
+  : "${SIMPLEBEHAV_CONFLUENCE_SPACE:=SimpleBehav}"
+  : "${SIMPLEBEHAV_CONFLUENCE_NAME:=}"
+  if [ -z "${SIMPLEBEHAV_ASSEMBLY}" ]; then
+    SIMPLEBEHAV_ASSEMBLY="$(basename "${SIMPLEBEHAV_TESTS}")"
+    export SIMPLEBEHAV_ASSEMBLY
+  fi
+  echo "Pages prefix=/${SIMPLEBEHAV_PAGES_PREFIX}/ (scope ${SIMPLEBEHAV_SCOPE_DIR}) assembly=${SIMPLEBEHAV_ASSEMBLY}"
+
+.simplebehav_install_specgen: &simplebehav_install_specgen |
+  set -euo pipefail
+  TOOL_ARGS=()
+  if [ -n "${SIMPLEBEHAV_SPEC_GEN_VERSION:-}" ]; then
+    TOOL_ARGS+=(--version "${SIMPLEBEHAV_SPEC_GEN_VERSION}")
+  fi
+  dotnet tool install --tool-path .tools SimpleBehav.SpecGen "${TOOL_ARGS[@]+"${TOOL_ARGS[@]}"}"
+  export PATH="${CI_PROJECT_DIR}/.tools:${PATH}"
+
+# ── templates (hidden — extend these) ─────────────────────────────────────────
+
+# Build SpecGen HTML next to run reports under public/.
+# path_prefix (on .simplebehav_pages) supplies /latest|mr-N|commit-SHA/.
+.simplebehav_livingdoc:
+  image: mcr.microsoft.com/dotnet/sdk:8.0
+  variables:
+    SIMPLEBEHAV_TESTS: "tests"
+    SIMPLEBEHAV_ARTIFACTS: "artifacts"
+    SIMPLEBEHAV_ASSEMBLY: ""
+    SIMPLEBEHAV_SPEC_GEN_VERSION: ""
+    SIMPLEBEHAV_BASELINE: ""
+  script:
+    - *simplebehav_scope_script
+    - *simplebehav_install_specgen
+    - |
+      set -euo pipefail
+      if [ ! -d "${SIMPLEBEHAV_TESTS}" ]; then
+        echo "SIMPLEBEHAV_TESTS not found: ${SIMPLEBEHAV_TESTS}" >&2
+        exit 1
+      fi
+      if [ ! -d "${SIMPLEBEHAV_ARTIFACTS}" ]; then
+        echo "SIMPLEBEHAV_ARTIFACTS not found: ${SIMPLEBEHAV_ARTIFACTS}" >&2
+        echo "Run scenarios first and expose that directory as a job artifact." >&2
+        exit 1
+      fi
+      if [ ! -d "${SIMPLEBEHAV_ARTIFACTS}/${SIMPLEBEHAV_ASSEMBLY}" ]; then
+        echo "Missing ${SIMPLEBEHAV_ARTIFACTS}/${SIMPLEBEHAV_ASSEMBLY}" >&2
+        echo "Set SIMPLEBEHAV_ASSEMBLY to the suite folder under artifacts/." >&2
+        exit 1
+      fi
+
+      rm -rf public
+      mkdir -p public/livingdoc
+      cp -R "${SIMPLEBEHAV_ARTIFACTS}/${SIMPLEBEHAV_ASSEMBLY}" public/
+      if [ -d "${SIMPLEBEHAV_ARTIFACTS}/trace-viewer" ]; then
+        cp -R "${SIMPLEBEHAV_ARTIFACTS}/trace-viewer" public/
+      fi
+
+      GEN=(simplebehav-gen --livingdoc "${SIMPLEBEHAV_TESTS}"
+        --out public/livingdoc
+        --reports "../${SIMPLEBEHAV_ASSEMBLY}"
+        --results "${SIMPLEBEHAV_ARTIFACTS}")
+      if [ -n "${SIMPLEBEHAV_BASELINE}" ]; then
+        GEN+=(--baseline "${SIMPLEBEHAV_BASELINE}")
+      fi
+      "${GEN[@]}"
+
+      printf '%s\n' \
+        '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">' \
+        '<meta http-equiv="refresh" content="0; url=livingdoc/">' \
+        '<title>SimpleBehav</title></head><body>' \
+        '<p><a href="livingdoc/">Open living documentation</a></p>' \
+        '</body></html>' > public/index.html
+
+      {
+        echo "SIMPLEBEHAV_PAGES_PREFIX=${SIMPLEBEHAV_PAGES_PREFIX}"
+        echo "SIMPLEBEHAV_CONFLUENCE_SCOPE=${SIMPLEBEHAV_CONFLUENCE_SCOPE}"
+        echo "SIMPLEBEHAV_ASSEMBLY=${SIMPLEBEHAV_ASSEMBLY}"
+        echo "SIMPLEBEHAV_REPORTS_URL=${CI_PAGES_URL}/${SIMPLEBEHAV_PAGES_PREFIX}/${SIMPLEBEHAV_ASSEMBLY}"
+      } > simplebehav.env
+  artifacts:
+    when: always
+    paths:
+      - public
+      - simplebehav.env
+    reports:
+      dotenv: simplebehav.env
+    expire_in: 1 week
+
+# Config for *your* Pages job. Extend from a job named `pages` (or any name with
+# `pages:` publish config). Does not invent a Pages job by itself.
+.simplebehav_pages:
+  image: alpine:3.20
+  script:
+    - echo "Publishing /${SIMPLEBEHAV_PAGES_PREFIX}/ → ${CI_PAGES_URL}/${SIMPLEBEHAV_PAGES_PREFIX}/livingdoc/"
+  pages:
+    path_prefix: "$SIMPLEBEHAV_PAGES_PREFIX"
+    expire_in: 30 days
+  artifacts:
+    paths:
+      - public
+  environment:
+    name: livingdoc/$SIMPLEBEHAV_PAGES_PREFIX
+    url: $CI_PAGES_URL/$SIMPLEBEHAV_PAGES_PREFIX/livingdoc/
+
+# Optional Confluence publish. allow_failure so an outage does not fail the pipeline.
+# Credentials (CI/CD variables only): CONFLUENCE_BASE_URL, CONFLUENCE_USER, CONFLUENCE_TOKEN.
+.simplebehav_confluence:
+  image: mcr.microsoft.com/dotnet/sdk:8.0
+  allow_failure: true
+  variables:
+    SIMPLEBEHAV_CONFLUENCE_SPACE: "SimpleBehav"
+    SIMPLEBEHAV_CONFLUENCE_NAME: ""
+  script:
+    - *simplebehav_scope_script
+    - *simplebehav_install_specgen
+    - |
+      set -euo pipefail
+      if [ -z "${CONFLUENCE_BASE_URL:-}" ] || [ -z "${CONFLUENCE_USER:-}" ] || [ -z "${CONFLUENCE_TOKEN:-}" ]; then
+        echo "Skipping Confluence: set CONFLUENCE_BASE_URL, CONFLUENCE_USER, CONFLUENCE_TOKEN."
+        exit 0
+      fi
+
+      OUT="confluence-out"
+      mkdir -p "${OUT}"
+      GEN=(simplebehav-gen --livingdoc "${SIMPLEBEHAV_TESTS}"
+        --out "${OUT}"
+        --reports "../${SIMPLEBEHAV_ASSEMBLY}"
+        --results "${SIMPLEBEHAV_ARTIFACTS}"
+        --confluence
+        --confluence-space "${SIMPLEBEHAV_CONFLUENCE_SPACE}"
+        --confluence-scope "${SIMPLEBEHAV_CONFLUENCE_SCOPE}"
+        --reports-url "${CI_PAGES_URL}/${SIMPLEBEHAV_PAGES_PREFIX}/${SIMPLEBEHAV_ASSEMBLY}")
+      if [ -n "${SIMPLEBEHAV_CONFLUENCE_NAME}" ]; then
+        GEN+=(--confluence-name "${SIMPLEBEHAV_CONFLUENCE_NAME}")
+      fi
+      if [ -n "${SIMPLEBEHAV_BASELINE}" ]; then
+        GEN+=(--baseline "${SIMPLEBEHAV_BASELINE}")
+      fi
+      if [ "${SIMPLEBEHAV_CONFLUENCE_PRUNE:-}" = "true" ] && [ "${SIMPLEBEHAV_CONFLUENCE_SCOPE}" = "main" ]; then
+        GEN+=(--confluence-prune)
+      fi
+      "${GEN[@]}"
