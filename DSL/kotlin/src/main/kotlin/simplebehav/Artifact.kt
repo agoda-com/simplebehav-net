@@ -14,6 +14,7 @@ import java.nio.file.Path
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
+import java.util.LinkedHashMap
 import kotlin.reflect.KClass
 
 @Serializable
@@ -44,6 +45,8 @@ private val artifactJson = Json {
 
 private val pretty = Json { prettyPrint = true }
 
+private val claimedArtifactPaths = mutableMapOf<String, String>()
+
 internal object ArtifactPaths {
     fun slug(value: String): String {
         val cleaned = value.lowercase().replace(' ', '-').replace(Regex("[^a-z0-9-]"), "")
@@ -63,6 +66,27 @@ internal object ArtifactPaths {
         return listOf(project) + packages + file
     }
 
+    fun reserve(outDir: String, suitePath: List<String>, titles: List<String>): List<Path> {
+        val suiteDir = suitePath.fold(Path.of(outDir)) { path, segment -> path.resolve(segment) }
+        val paths = titles.map { title ->
+            suiteDir.resolve(slug(title)).toAbsolutePath().normalize()
+        }
+        synchronized(claimedArtifactPaths) {
+            val pending = LinkedHashMap<String, String>()
+            paths.zip(titles).forEach { (path, title) ->
+                val claimKey = path.toString().lowercase()
+                val previousTitle = pending[claimKey] ?: claimedArtifactPaths[claimKey]
+                check(previousTitle == null) {
+                    "[simplebehav] Scenario name collision: \"$title\" conflicts with \"$previousTitle\". " +
+                        "Both resolve to artifact path \"$path\". Use a unique scenario name or variant."
+                }
+                pending[claimKey] = title
+            }
+            claimedArtifactPaths.putAll(pending)
+        }
+        return paths
+    }
+
     private fun segment(value: String): String {
         val cleaned = value.replace(Regex("[^A-Za-z0-9._-]"), "-")
         return cleaned.ifEmpty { "suite" }
@@ -70,6 +94,7 @@ internal object ArtifactPaths {
 }
 
 internal class ArtifactEmitter(private val title: String) {
+    private val slug = ArtifactPaths.slug(title)
     private val id = UUID.randomUUID().toString()
     private val startedAt = System.currentTimeMillis()
     private val steps = mutableListOf<ArtifactStep>()
@@ -87,10 +112,11 @@ internal class ArtifactEmitter(private val title: String) {
         steps = steps.toList(),
     )
 
-    /** Writes bundle.json and cucumber.json. The runner then refreshes the suite index.html. */
-    fun emit(bundle: ArtifactBundle, outDir: String, suitePath: List<String>): Path {
-        val slug = ArtifactPaths.slug(bundle.title)
-        val dir = suitePath.fold(Path.of(outDir)) { path, segment -> path.resolve(segment) }.resolve(slug)
+    fun claim(outDir: String, suitePath: List<String>): Path =
+        ArtifactPaths.reserve(outDir, suitePath, listOf(title)).single()
+
+    /** Writes to the runner's claimed directory, then the runner refreshes the suite index.html. */
+    fun emit(bundle: ArtifactBundle, dir: Path, suitePath: List<String>): Path {
         Files.createDirectories(dir)
         Files.writeString(dir.resolve("bundle.json"), artifactJson.encodeToString(bundle))
         Files.writeString(dir.resolve("cucumber.json"), cucumber(bundle, suitePath, slug))
