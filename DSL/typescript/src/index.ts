@@ -48,6 +48,12 @@ export interface Assertion {
   run(context: SetupContext): Promise<void>;
 }
 
+export interface ScenarioDefinition {
+  name: string;
+  variant?: string;
+  build: (scenario: GivenToken) => ThenToken;
+}
+
 export function setup(label: string, _action?: (context: SetupContext) => Promise<void> | void): Setup {
   return { label };
 }
@@ -116,6 +122,10 @@ export class ThenToken {
     return this;
   }
 
+  belongsTo(runner: ScenarioRunner): boolean {
+    return this.runner === runner;
+  }
+
   run(): Promise<void> {
     return this.runner.execute(this.assertions);
   }
@@ -126,12 +136,14 @@ class ScenarioRunner {
   private readonly setups: Setup[] = [];
   private whenLabel = "";
   private whenFn: ((context: SetupContext) => Promise<void>) | undefined;
+  private executed = false;
 
   constructor(
     private readonly outDir: string,
     private readonly suite: string[],
     private readonly scenarioName: string,
     adapter: SystemUnderTestBuilder,
+    private readonly reservedPath?: string,
   ) {
     this.adapter = adapter;
   }
@@ -146,7 +158,12 @@ class ScenarioRunner {
   }
 
   async execute(assertions: Array<[string, Assertion]>): Promise<void> {
+    if (this.reservedPath !== undefined && this.executed) {
+      throw new Error(`[simplebehav] Pre-reserved scenario "${this.scenarioName}" has already executed.`);
+    }
+    this.executed = true;
     const emitter = new ArtifactEmitter(this.scenarioName);
+    const dir = this.reservedPath ?? ArtifactEmitter.reserve(this.outDir, this.suite, [this.scenarioName])[0];
     let status = "pass";
     let failureMessage: string | undefined;
     const context = this.adapter.createContext();
@@ -163,7 +180,7 @@ class ScenarioRunner {
     }
 
     const bundle = emitter.build(status);
-    const dir = await emitter.emit(bundle, this.outDir, this.suite);
+    await emitter.emit(bundle, dir, this.suite);
     const suiteDir = path.dirname(dir);
     const traceViewerBase = `${"../".repeat(this.suite.length)}trace-viewer/index.html`;
     await writeSuiteReport(suiteDir, this.suite[this.suite.length - 1] ?? "suite", traceViewerBase);
@@ -201,6 +218,7 @@ function isTrace(adapter: SystemUnderTestBuilder): adapter is SystemUnderTestBui
 }
 
 class ArtifactEmitter {
+  private static readonly claimedPaths = new Map<string, string>();
   private readonly id = randomUUID();
   private readonly startedAt = Date.now();
   private readonly steps: ArtifactStep[] = [];
@@ -222,12 +240,28 @@ class ArtifactEmitter {
     };
   }
 
-  async emit(bundle: ArtifactBundle, outDir: string, suite: string[]): Promise<string> {
-    const dir = path.join(outDir, ...suite, slug(bundle.title));
+  static reserve(outDir: string, suite: string[], titles: string[]): string[] {
+    const pending = new Map<string, string>();
+    const paths = titles.map((title) => {
+      const claimedPath = path.resolve(path.join(outDir, ...suite, slug(title)));
+      const claimKey = claimedPath.toLowerCase();
+      const originalTitle = pending.get(claimKey) ?? ArtifactEmitter.claimedPaths.get(claimKey);
+      if (originalTitle !== undefined) {
+        throw new Error(
+          `[simplebehav] Scenario name collision: "${title}" conflicts with "${originalTitle}". Both resolve to artifact path "${claimedPath}". Use a unique scenario name or variant.`,
+        );
+      }
+      pending.set(claimKey, title);
+      return claimedPath;
+    });
+    for (const [claimKey, title] of pending) ArtifactEmitter.claimedPaths.set(claimKey, title);
+    return paths;
+  }
+
+  async emit(bundle: ArtifactBundle, dir: string, suite: string[]): Promise<void> {
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, "bundle.json"), `${JSON.stringify(bundle, null, 2)}\n`);
     await writeFile(path.join(dir, "cucumber.json"), `${JSON.stringify(cucumber(bundle, suite, slug(bundle.title)), null, 2)}\n`);
-    return dir;
   }
 }
 
@@ -277,6 +311,41 @@ class SpecState {
     this.adapter = builder;
     this.outDir = outDir;
     if (projectName && projectName.trim().length > 0) this.projectName = projectName;
+  }
+
+  async runScenarios(scenarios: readonly ScenarioDefinition[]): Promise<void> {
+    const entries = Array.from(scenarios, (entry) => {
+      if (!entry || typeof entry.name !== "string" || entry.name.length === 0 ||
+          (entry.variant !== undefined && typeof entry.variant !== "string") || typeof entry.build !== "function") {
+        throw new Error("[simplebehav] Invalid scenario definition.");
+      }
+      return { name: entry.name, variant: entry.variant, build: entry.build };
+    });
+    if (entries.length === 0) return;
+
+    const adapter = this.adapter;
+    const outDir = this.outDir;
+    const suite = [...(this.suite ?? [segment(this.projectName)])];
+    const configureScenario = this.configureScenario;
+    const resolveVariant = this.resolveVariant;
+    if (!adapter || !outDir) throw new Error("[simplebehav] Call Spec.configure(builder, outDir) before scenario().");
+    const defaultVariant = entries.some((entry) => entry.variant === undefined) ? resolveVariant?.() : undefined;
+    const titles = entries.map(({ name, variant }) => {
+      const resolved = variant ?? defaultVariant;
+      return resolved === undefined ? name : `${name}[${resolved}]`;
+    });
+    const paths = ArtifactEmitter.reserve(outDir, suite, titles);
+
+    for (let i = 0; i < entries.length; i++) {
+      const runner = new ScenarioRunner(outDir, suite, titles[i], adapter, paths[i]);
+      const token = new GivenToken(runner);
+      const configured = configureScenario ? configureScenario(token) : token;
+      const result = entries[i].build(configured);
+      if (!(result instanceof ThenToken) || !result.belongsTo(runner)) {
+        throw new Error("[simplebehav] Scenario build must return a token from the provided scenario.");
+      }
+      await result.run();
+    }
   }
 
   scenario(name = this.testName): GivenToken {
