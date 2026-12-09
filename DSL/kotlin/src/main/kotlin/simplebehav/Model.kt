@@ -35,11 +35,17 @@ interface Assertion {
     suspend fun run(context: SetupContext)
 }
 
+/** A precondition that an adapter can execute and await. */
+interface ExecutableSetup : Setup {
+    suspend fun execute(context: SetupContext)
+}
+
+/** Creates a callback setup for adapters that support [ExecutableSetup]. */
 fun setup(label: String, action: suspend (SetupContext) -> Unit): Setup = ActionSetup(label, action)
 
 private class ActionSetup(
     override val label: String,
     private val action: suspend (SetupContext) -> Unit,
-) : Setup {
-    suspend fun apply(context: SetupContext) = action(context)
+) : ExecutableSetup {
+    override suspend fun execute(context: SetupContext) = action(context)
 }

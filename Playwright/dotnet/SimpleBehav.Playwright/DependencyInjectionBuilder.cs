@@ -53,10 +53,19 @@ public sealed class DependencyInjectionBuilder<T> : ISystemUnderTestBuilder
 
     public async Task ApplyAsync(ISetupContext ctx, ISetup setup)
     {
-        if (setup is not BootSetup) return;
-
-        _instance = _scope!.ServiceProvider.GetRequiredService<T>();
-        await _configure(_instance);
+        switch (setup)
+        {
+            case BootSetup:
+                _instance = _scope!.ServiceProvider.GetRequiredService<T>();
+                await _configure(_instance);
+                break;
+            case IExecutableSetup executable:
+                await executable.ExecuteAsync(ctx);
+                break;
+            default:
+                throw new InvalidOperationException(
+                    $"DependencyInjectionBuilder cannot apply setup '{setup.Label}': expected an IExecutableSetup or Boot.");
+        }
     }
 
     public TPage Construct<TPage>(ISetupContext ctx) where TPage : class

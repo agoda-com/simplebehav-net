@@ -65,6 +65,13 @@ public interface IAssertion
 
 // ─── Pre-built setup ──────────────────────────────────────────────────────────
 
+/// <summary>A precondition that a supporting adapter can execute and await.</summary>
+public interface IExecutableSetup : ISetup
+{
+    Task ExecuteAsync(ISetupContext context);
+}
+
+/// <summary>Creates callback setups for adapters that support <see cref="IExecutableSetup"/>.</summary>
 public static class Setup
 {
     public static ISetup Create(string label, Action action) =>
@@ -73,10 +80,10 @@ public static class Setup
     public static ISetup Create(string label, Func<Task> action) =>
         new ActionSetup(label, _ => action());
 
-    private sealed class ActionSetup(string label, Func<ISetupContext, Task> apply) : ISetup
+    private sealed class ActionSetup(string label, Func<ISetupContext, Task> apply) : IExecutableSetup
     {
         public string Label { get; } = label;
-        internal Func<ISetupContext, Task> Apply { get; } = apply;
+        public Task ExecuteAsync(ISetupContext context) => apply(context);
     }
 }
 
