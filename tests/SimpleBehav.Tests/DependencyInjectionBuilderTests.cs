@@ -11,8 +11,9 @@ public class DependencyInjectionBuilderTests
         var output = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
         var inventory = new Inventory();
         var services = new InventoryServices(inventory);
+        var finishSetup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var setupCalls = 0;
-        var stockAtWhen = -1;
+        int? stockAtWhen = null;
         var builder = new DependencyInjectionBuilder<Inventory>(
             () => services,
             state => { state.Stock = 1; return Task.CompletedTask; },
@@ -20,12 +21,12 @@ public class DependencyInjectionBuilderTests
 
         try
         {
-            await Spec.FromTestMethod("Customer checks available inventory", builder, outDir: output)
+            Task scenario = Spec.FromTestMethod("Customer checks available inventory", builder, outDir: output)
                 .Given(DependencyInjectionBuilder<Inventory>.Boot)
                 .And(Setup.Create("three items are in stock", async () =>
                 {
-                    await Task.Yield();
                     setupCalls++;
+                    await finishSetup.Task;
                     inventory.Stock += 2;
                 }))
                 .When<Inventory>("customer checks inventory", state => { stockAtWhen = state.Stock; })
@@ -34,6 +35,14 @@ public class DependencyInjectionBuilderTests
                     Assert.That(stockAtWhen, Is.EqualTo(3));
                     Assert.That(setupCalls, Is.EqualTo(1));
                 }));
+
+            var setupCallsWhilePaused = setupCalls;
+            var stockObservedWhilePaused = stockAtWhen;
+            finishSetup.SetResult();
+            await scenario;
+
+            Assert.That(setupCallsWhilePaused, Is.EqualTo(1), "Given should have started before the gate was released.");
+            Assert.That(stockObservedWhilePaused, Is.Null, "When must not start while Given is paused.");
         }
         finally
         {
