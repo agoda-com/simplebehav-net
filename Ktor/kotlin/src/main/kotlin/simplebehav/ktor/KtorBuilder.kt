@@ -7,6 +7,7 @@ import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import kotlin.reflect.KClass
+import simplebehav.ExecutableSetup
 import simplebehav.Setup
 import simplebehav.SetupContext
 import simplebehav.SystemUnderTestBuilder
@@ -38,7 +39,12 @@ class KtorBuilder(private val module: Application.() -> Unit) : SystemUnderTestB
 
     override fun createContext(): SetupContext = context
 
-    override suspend fun apply(context: SetupContext, setup: Setup) = Unit
+    override suspend fun apply(context: SetupContext, setup: Setup) {
+        require(setup is ExecutableSetup) {
+            "KtorBuilder cannot apply setup '${setup.label}': expected an ExecutableSetup."
+        }
+        setup.execute(context)
+    }
 
     @Suppress("UNCHECKED_CAST")
     override fun <T : Any> construct(context: SetupContext, type: KClass<T>): T {
