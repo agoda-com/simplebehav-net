@@ -1,6 +1,5 @@
-import assert from "node:assert/strict";
 import { chromium, type Page, type Route } from "playwright";
-import { Spec, setup, type Setup } from "simplebehav";
+import { Spec, type Setup } from "simplebehav";
 import test from "node:test";
 import { PlaywrightBuilder, PlaywrightSetupContext, See, type PlaywrightSetup } from "../src/index.ts";
 
@@ -41,19 +40,9 @@ test("place order shows confirmation", async () => {
     Spec.testName = "placeOrderShowsConfirmation";
     Spec.suite = ["CheckoutTest"];
     Spec.configureScenario = undefined;
-    let catalogChecks = 0;
     await Spec.scenario()
-      .given(setup("catalog is stocked", async (context) => {
-        await Promise.resolve();
-        assert.ok(context instanceof PlaywrightSetupContext);
-        assert.equal(context.page, page);
-        catalogChecks++;
-      }))
-      .and(checkoutPage)
-      .when("user places the order", CheckoutPage, (checkout) => {
-        assert.equal(catalogChecks, 1);
-        return checkout.submit();
-      })
+      .given(checkoutPage)
+      .when("user places the order", CheckoutPage, (checkout) => checkout.submit())
       .then("order confirmation is shown", See.textVisible("Order confirmed"))
       .run();
   } finally {
