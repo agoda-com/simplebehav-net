@@ -22,6 +22,22 @@ class Widget {
   readonly name = "widget";
 }
 
+test("setup preserves the callback for the adapter to run with its context", async () => {
+  const context = {};
+  let calls = 0;
+  const item = setup("catalog is stocked", async (actualContext) => {
+    await Promise.resolve();
+    assert.equal(actualContext, context);
+    calls++;
+  });
+
+  assert.equal(calls, 0);
+  assert.ok(item.apply, "the adapter must be able to execute the callback");
+  await item.apply(context);
+  assert.equal(calls, 1);
+  assert.deepEqual(setup("label only"), { label: "label only" });
+});
+
 test("scenario records Given When Then and writes bundle.json", async () => {
   const out = await mkdtemp(path.join(tmpdir(), "simplebehav-"));
   const adapter = new RecordingBuilder();

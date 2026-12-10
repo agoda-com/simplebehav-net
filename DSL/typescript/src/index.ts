@@ -23,6 +23,8 @@ export interface ArtifactBundle {
 
 export interface Setup {
   label: string;
+  /** Supporting adapters call and await this with their scenario context. */
+  apply?(context: SetupContext): Promise<void> | void;
 }
 
 export interface SetupContext {}
@@ -54,8 +56,9 @@ export interface ScenarioDefinition {
   build: (scenario: GivenToken) => ThenToken;
 }
 
-export function setup(label: string, _action?: (context: SetupContext) => Promise<void> | void): Setup {
-  return { label };
+/** Creates a label-only setup or a callback setup for adapters that support it. */
+export function setup(label: string, action?: Setup["apply"]): Setup {
+  return action === undefined ? { label } : { label, apply: action };
 }
 
 export function slug(value: string): string {
