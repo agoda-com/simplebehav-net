@@ -11,36 +11,30 @@ data class ScenarioDefinition(
 )
 
 /**
- * Entry point. Call [scenario] inside a test after a runner integration has called [Spec.configure].
+ * Scenario configuration for one test invocation.
  *
  * `when` is a Kotlin keyword, so the act step is [GivenToken.When].
  */
-object Spec {
-    var resolveVariant: (() -> String?)? = null
-    var configureScenario: ((GivenToken) -> GivenToken)? = null
+class Spec(
+    private val builder: SystemUnderTestBuilder,
+    private val outDir: String,
+    projectName: String? = null,
+    private val testName: String? = null,
+    testClass: KClass<*>? = null,
+    private val resolveVariant: (() -> String?)? = null,
+    private val configureScenario: ((GivenToken) -> GivenToken)? = null,
+) {
+    private val suitePath = ArtifactPaths.suitePath(projectName?.takeUnless { it.isBlank() } ?: "tests", testClass)
 
-    var testName: String? = null
-    var testClass: KClass<*>? = null
-
-    private var adapter: SystemUnderTestBuilder? = null
-    private var outDir: String? = null
-    private var projectName: String = "tests"
-
-    val baseUrl: String
-        get() = System.getenv("SIMPLEBEHAV_BASE_URL") ?: "http://localhost:5173"
-
-    fun configure(builder: SystemUnderTestBuilder, outDir: String, projectName: String? = null) {
-        adapter = builder
-        this.outDir = outDir
-        if (!projectName.isNullOrBlank()) this.projectName = projectName
+    companion object {
+        val baseUrl: String
+            get() = System.getenv("SIMPLEBEHAV_BASE_URL") ?: "http://localhost:5173"
     }
 
     fun scenario(name: String = testName ?: error("[simplebehav] scenario name is missing")): GivenToken {
-        val builder = adapter ?: error("[simplebehav] Call Spec.configure(builder, outDir) before scenario().")
         val variant = resolveVariant?.invoke()
         val scenarioName = if (variant == null) name else "$name[$variant]"
-        val suitePath = ArtifactPaths.suitePath(projectName, testClass)
-        val token = GivenToken(ScenarioRunner(outDir!!, suitePath, scenarioName, builder))
+        val token = GivenToken(ScenarioRunner(outDir, suitePath, scenarioName, builder))
         return configureScenario?.invoke(token) ?: token
     }
 
@@ -48,21 +42,16 @@ object Spec {
         val entries = scenarios.toList()
         if (entries.isEmpty()) return
 
-        val builder = adapter ?: error("[simplebehav] Call Spec.configure(builder, outDir) before scenario().")
-        val output = outDir!!
-        val suitePath = ArtifactPaths.suitePath(projectName, testClass)
-        val resolver = resolveVariant
-        val configure = configureScenario
-        val defaultVariant = if (entries.any { it.variant == null }) resolver?.invoke() else null
+        val defaultVariant = if (entries.any { it.variant == null }) resolveVariant?.invoke() else null
         val titles = entries.map { entry ->
             val variant = entry.variant ?: defaultVariant
             if (variant == null) entry.name else "${entry.name}[$variant]"
         }
-        val paths = ArtifactPaths.reserve(output, suitePath, titles)
+        val paths = ArtifactPaths.reserve(outDir, suitePath, titles)
         entries.forEachIndexed { index, entry ->
-            val runner = ScenarioRunner(output, suitePath, titles[index], builder, paths[index])
+            val runner = ScenarioRunner(outDir, suitePath, titles[index], builder, paths[index])
             val token = GivenToken(runner)
-            val configured = configure?.invoke(token) ?: token
+            val configured = configureScenario?.invoke(token) ?: token
             check(configured.runner === runner) { "[simplebehav] configureScenario must return the provided scenario token." }
             val result = entry.build(configured)
             check(result.runner === runner) { "[simplebehav] Scenario build must use the provided scenario token." }

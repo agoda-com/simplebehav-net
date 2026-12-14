@@ -12,8 +12,8 @@ import simplebehav.Spec
 @PlaywrightScenario
 class CheckoutTest {
     @Test
-    fun placeOrderShowsConfirmation() = runBlocking {
-        Spec.scenario()
+    fun placeOrderShowsConfirmation(spec: Spec) = runBlocking {
+        spec.scenario()
             .given(checkoutPage)
             .When<CheckoutPage>("user places the order") { it.submit() }
             .then("order confirmation is shown", See.textVisible("Order confirmed"))
