@@ -35,7 +35,6 @@ public sealed class PlaywrightScenarioAttribute : Attribute, ITestAction
     {
         if (test.IsSuite)
         {
-            Spec.ResolveVariant = ResolveVariant;
             _playwright = Playwright.CreateAsync().GetAwaiter().GetResult();
             _browser = _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
             {
@@ -50,7 +49,7 @@ public sealed class PlaywrightScenarioAttribute : Attribute, ITestAction
             var artifactsDir = Environment.GetEnvironmentVariable("SIMPLEBEHAV_ARTIFACTS") ?? "artifacts";
             var projectName = test.Fixture?.GetType().Assembly.GetName().Name;
             Spec.Configure(new PlaywrightBuilder(page), artifactsDir, projectName);
-
+            Spec.ResolveVariant = ResolveVariant;
             Spec.ConfigureScenario = test.Fixture is IScenarioDefaults defaults
                 ? defaults.Configure
                 : null;
@@ -63,6 +62,10 @@ public sealed class PlaywrightScenarioAttribute : Attribute, ITestAction
         {
             _browser?.DisposeAsync().AsTask().GetAwaiter().GetResult();
             _playwright?.Dispose();
+        }
+        else
+        {
+            Spec.ClearConfiguration();
         }
         // page is closed by PlaywrightBuilder.DisposeAsync on scenario completion
     }
