@@ -1,7 +1,7 @@
 import { chromium, type Page, type Route } from "playwright";
-import { Spec, type Setup } from "simplebehav";
+import type { Setup } from "simplebehav";
 import test from "node:test";
-import { PlaywrightBuilder, PlaywrightSetupContext, See, type PlaywrightSetup } from "../src/index.ts";
+import { configurePage, PlaywrightSetupContext, See, type PlaywrightSetup } from "../src/index.ts";
 
 class CheckoutPage {
   constructor(private readonly page: Page) {}
@@ -36,11 +36,8 @@ test("place order shows confirmation", async () => {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
   try {
-    Spec.configure(new PlaywrightBuilder(page), "artifacts", "CheckoutTest");
-    Spec.testName = "placeOrderShowsConfirmation";
-    Spec.suite = ["CheckoutTest"];
-    Spec.configureScenario = undefined;
-    await Spec.scenario()
+    const spec = configurePage(page, "CheckoutTest", ["CheckoutTest"]);
+    await spec.scenario("placeOrderShowsConfirmation")
       .given(checkoutPage)
       .when("user places the order", CheckoutPage, (checkout) => checkout.submit())
       .then("order confirmation is shown", See.textVisible("Order confirmed"))
