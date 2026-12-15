@@ -299,16 +299,7 @@ public sealed record ScenarioDefinition(string Name, Func<GivenToken, ThenToken>
 
 
 /// <summary>
-/// Static entry point. Configure once at class level; optionally override per scenario.
-///
-///   // Class level
-///   Spec.Configure(new PlaywrightAdapter(page, outDir));
-///
-///   // Per-test override
-///   Spec.FromTestMethod(builderOverride)
-///       .Given(DefaultRates)
-///       .When&lt;MinMaxRatePage&gt;("user adds rate", ctx => ctx.AddRate(...))
-///       .Then("save confirmed", See.TextVisible("Save completed."));
+/// Static scenario entry point. Configure it in the test's execution context.
 /// </summary>
 public static class Spec
 {
@@ -347,6 +338,12 @@ public static class Spec
     public static string BaseUrl =>
         Environment.GetEnvironmentVariable("SIMPLEBEHAV_BASE_URL") ?? "http://localhost:5173";
 
+    /// <summary>
+    /// Sets configuration for the current execution context and the work it starts.
+    /// Call from the test or from synchronous per-test setup, not from an async setup method that returns to the runner.
+    /// </summary>
+    /// <param name="builder">The builder for the current test.</param>
+    /// <param name="outDir">The directory for scenario artifacts.</param>
     /// <param name="projectName">
     /// Test project name — the root of the published report tree. Framework integrations pass
     /// the test assembly name so reports mirror &lt;project&gt;/&lt;folders&gt;/&lt;TestFile&gt;.
@@ -379,8 +376,7 @@ public static class Spec
             ArgumentNullException.ThrowIfNull(entry.Build);
         }
 
-        var adapter = config.Adapter
-            ?? throw new InvalidOperationException("[simplebehav] Call Spec.Configure(builder, outDir) before using Spec.FromTestMethod().");
+        var adapter = config.Adapter ?? throw MissingConfiguration();
         var outDir = config.OutDir!;
         var suitePath = ArtifactJson.SuitePath(config.ProjectName, sourceFile);
         var configure = config.ConfigureScenario;
@@ -433,8 +429,7 @@ public static class Spec
         string sourceFile = "")
     {
         var config = Config;
-        var adapter = builderOverride ?? config.Adapter
-            ?? throw new InvalidOperationException("[simplebehav] Call Spec.Configure(builder, outDir) before using Spec.FromTestMethod().");
+        var adapter = builderOverride ?? config.Adapter ?? throw MissingConfiguration();
         var variant = config.ResolveVariant?.Invoke();
         var scenarioName = variant is null ? name : $"{name}[{variant}]";
         var suitePath = ArtifactJson.SuitePath(config.ProjectName, sourceFile);
@@ -462,6 +457,9 @@ public static class Spec
         var token = new GivenToken(new ScenarioRunner(outDir, suitePath, scenarioName, builder));
         return config.ConfigureScenario is null ? token : config.ConfigureScenario(token);
     }
+
+    private static InvalidOperationException MissingConfiguration() => new(
+        "[simplebehav] Call Spec.Configure(builder, outDir) in the test or in synchronous per-test setup before creating a scenario.");
 
     public static GivenToken Given(
         ISetup setup,

@@ -70,6 +70,43 @@ public class ScenarioIsolationTests
         }
     }
 
+    [TestFixture]
+    public class AsyncFixtureSetup
+    {
+        private ISystemUnderTestBuilder _builder = null!;
+        private string _output = null!;
+
+        [OneTimeSetUp]
+        public async Task InitializeFixture()
+        {
+            await Task.Yield();
+            _builder = new IsolationAdapter("fixture");
+            _output = Directory.CreateTempSubdirectory("simplebehav-async-fixture-").FullName;
+        }
+
+        [SetUp]
+        public void ConfigureScenario() => Spec.Configure(_builder, _output, "AsyncFixture");
+
+        [OneTimeTearDown]
+        public void DeleteArtifacts() => Directory.Delete(_output, recursive: true);
+
+        [Test]
+        public async Task ScenarioUsesFixtureInitializedByAsyncOneTimeSetUp()
+        {
+            await Task.Yield();
+            await Spec.Scenario(sourceFile: "AsyncSetup.cs")
+                .Given(new IsolationSetup("fixture"))
+                .When<IsolationContext>("read fixture", context => Assert.That(context.Id, Is.EqualTo("fixture")))
+                .Then("verified fixture", new IsolationAssertion("fixture"));
+
+            var suite = Path.Combine(_output, "AsyncFixture", "AsyncSetup");
+            var bundlePath = Directory.GetFiles(suite, "bundle.json", SearchOption.AllDirectories).Single();
+            using var bundle = JsonDocument.Parse(await File.ReadAllTextAsync(bundlePath));
+            Assert.That(bundle.RootElement.GetProperty("title").GetString(), Is.EqualTo(nameof(ScenarioUsesFixtureInitializedByAsyncOneTimeSetUp)));
+            Assert.That(bundle.RootElement.GetProperty("status").GetString(), Is.EqualTo("pass"));
+        }
+    }
+
     private sealed class IsolationSetup(string id) : ISetup
     {
         public string Label => "defaults " + id;

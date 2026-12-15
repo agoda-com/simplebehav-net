@@ -22,6 +22,13 @@ class Widget {
   readonly name = "widget";
 }
 
+test("Spec rejects an empty artifact output directory", () => {
+  assert.throws(
+    () => new Spec(new RecordingBuilder(), ""),
+    /non-empty output directory/,
+  );
+});
+
 test("scenario records Given When Then and writes bundle.json", async () => {
     let spec: Spec;
   const out = await mkdtemp(path.join(tmpdir(), "simplebehav-"));

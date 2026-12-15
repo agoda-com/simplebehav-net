@@ -319,6 +319,7 @@ export class Spec {
     private readonly outDir: string,
     options: SpecOptions = {},
   ) {
+    if (outDir === "") throw new Error("[simplebehav] Spec requires a non-empty output directory.");
     this.projectName = options.projectName?.trim() ? options.projectName : "tests";
     this.suite = [...(options.suite ?? [segment(this.projectName)])];
     this.testName = options.testName;
