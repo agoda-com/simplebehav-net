@@ -299,54 +299,73 @@ public sealed record ScenarioDefinition(string Name, Func<GivenToken, ThenToken>
 
 
 /// <summary>
-/// Static entry point. Configure once at class level; optionally override per scenario.
-///
-///   // Class level
-///   Spec.Configure(new PlaywrightAdapter(page, outDir));
-///
-///   // Per-test override
-///   Spec.FromTestMethod(builderOverride)
-///       .Given(DefaultRates)
-///       .When&lt;MinMaxRatePage&gt;("user adds rate", ctx => ctx.AddRate(...))
-///       .Then("save confirmed", See.TextVisible("Save completed."));
+/// Static scenario entry point. Configure it in the test's execution context.
 /// </summary>
 public static class Spec
 {
-    private static ISystemUnderTestBuilder? _defaultAdapter;
-    private static string? _outDir;
-    private static string _projectName = "tests";
+    private sealed record Configuration(
+        ISystemUnderTestBuilder? Adapter = null,
+        string? OutDir = null,
+        string ProjectName = "tests",
+        Func<string?>? ResolveVariant = null,
+        Func<GivenToken, GivenToken>? ConfigureScenario = null);
+
+    private static readonly AsyncLocal<Configuration?> Current = new();
+    private static Configuration Config => Current.Value ?? new Configuration();
 
     /// <summary>
     /// Optional hook — set by framework integrations (e.g. SimpleBehav.NUnit) to supply
     /// the current test's parameter variant at runtime. Returns null when not parameterized.
     /// </summary>
-    public static Func<string?>? ResolveVariant { get; set; }
+    public static Func<string?>? ResolveVariant
+    {
+        get => Config.ResolveVariant;
+        set => Current.Value = Config with { ResolveVariant = value };
+    }
 
     /// <summary>
     /// Optional hook — set by framework integrations to apply shared scenario context
     /// (e.g. default setups) to every Scenario() call in the current fixture.
     /// Set by [PlaywrightScenario] when the fixture implements IScenarioDefaults.
     /// </summary>
-    public static Func<GivenToken, GivenToken>? ConfigureScenario { get; set; }
+    public static Func<GivenToken, GivenToken>? ConfigureScenario
+    {
+        get => Config.ConfigureScenario;
+        set => Current.Value = Config with { ConfigureScenario = value };
+    }
 
     /// <summary>Base URL for the system under test. Reads SIMPLEBEHAV_BASE_URL env var.</summary>
     public static string BaseUrl =>
         Environment.GetEnvironmentVariable("SIMPLEBEHAV_BASE_URL") ?? "http://localhost:5173";
 
+    /// <summary>
+    /// Sets configuration for the current execution context and the work it starts.
+    /// Call from the test or from synchronous per-test setup, not from an async setup method that returns to the runner.
+    /// </summary>
+    /// <param name="builder">The builder for the current test.</param>
+    /// <param name="outDir">The directory for scenario artifacts.</param>
     /// <param name="projectName">
     /// Test project name — the root of the published report tree. Framework integrations pass
     /// the test assembly name so reports mirror &lt;project&gt;/&lt;folders&gt;/&lt;TestFile&gt;.
     /// </param>
     public static void Configure(ISystemUnderTestBuilder builder, string outDir, string? projectName = null)
     {
-        _defaultAdapter = builder;
-        _outDir = outDir;
-        if (!string.IsNullOrWhiteSpace(projectName)) _projectName = projectName;
+        var config = Config;
+        Current.Value = config with
+        {
+            Adapter = builder,
+            OutDir = outDir,
+            ProjectName = string.IsNullOrWhiteSpace(projectName) ? config.ProjectName : projectName,
+        };
     }
+
+    /// <summary>Clears the scenario configuration for the current execution context.</summary>
+    public static void ClearConfiguration() => Current.Value = null;
 
     public static async Task RunScenariosAsync(
         IEnumerable<ScenarioDefinition> scenarios, [CallerFilePath] string sourceFile = "")
     {
+        var config = Config;
         ArgumentNullException.ThrowIfNull(scenarios);
         var entries = scenarios.ToArray();
         if (entries.Length == 0) return;
@@ -357,12 +376,11 @@ public static class Spec
             ArgumentNullException.ThrowIfNull(entry.Build);
         }
 
-        var adapter = _defaultAdapter
-            ?? throw new InvalidOperationException("[simplebehav] Call Spec.Configure(builder, outDir) before using Spec.FromTestMethod().");
-        var outDir = _outDir!;
-        var suitePath = ArtifactJson.SuitePath(_projectName, sourceFile);
-        var configure = ConfigureScenario;
-        var resolveVariant = ResolveVariant;
+        var adapter = config.Adapter ?? throw MissingConfiguration();
+        var outDir = config.OutDir!;
+        var suitePath = ArtifactJson.SuitePath(config.ProjectName, sourceFile);
+        var configure = config.ConfigureScenario;
+        var resolveVariant = config.ResolveVariant;
         var variant = entries.Any(entry => entry.Variant is null) ? resolveVariant?.Invoke() : null;
         var titles = entries.Select(entry =>
         {
@@ -410,13 +428,13 @@ public static class Spec
         ISystemUnderTestBuilder? builderOverride = null,
         string sourceFile = "")
     {
-        var adapter = builderOverride ?? _defaultAdapter
-            ?? throw new InvalidOperationException("[simplebehav] Call Spec.Configure(builder, outDir) before using Spec.FromTestMethod().");
-        var variant = ResolveVariant?.Invoke();
+        var config = Config;
+        var adapter = builderOverride ?? config.Adapter ?? throw MissingConfiguration();
+        var variant = config.ResolveVariant?.Invoke();
         var scenarioName = variant is null ? name : $"{name}[{variant}]";
-        var suitePath = ArtifactJson.SuitePath(_projectName, sourceFile);
-        var token = new GivenToken(new ScenarioRunner(_outDir!, suitePath, scenarioName, adapter));
-        return ConfigureScenario is null ? token : ConfigureScenario(token);
+        var suitePath = ArtifactJson.SuitePath(config.ProjectName, sourceFile);
+        var token = new GivenToken(new ScenarioRunner(config.OutDir!, suitePath, scenarioName, adapter));
+        return config.ConfigureScenario is null ? token : config.ConfigureScenario(token);
     }
 
     /// <summary>
@@ -432,12 +450,16 @@ public static class Spec
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentException.ThrowIfNullOrEmpty(outDir);
-        var variant = ResolveVariant?.Invoke();
+        var config = Config;
+        var variant = config.ResolveVariant?.Invoke();
         var scenarioName = variant is null ? name : $"{name}[{variant}]";
-        var suitePath = ArtifactJson.SuitePath(_projectName, sourceFile);
+        var suitePath = ArtifactJson.SuitePath(config.ProjectName, sourceFile);
         var token = new GivenToken(new ScenarioRunner(outDir, suitePath, scenarioName, builder));
-        return ConfigureScenario is null ? token : ConfigureScenario(token);
+        return config.ConfigureScenario is null ? token : config.ConfigureScenario(token);
     }
+
+    private static InvalidOperationException MissingConfiguration() => new(
+        "[simplebehav] Call Spec.Configure(builder, outDir) in the test or in synchronous per-test setup before creating a scenario.");
 
     public static GivenToken Given(
         ISetup setup,

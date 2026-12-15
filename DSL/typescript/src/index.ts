@@ -297,20 +297,35 @@ function cucumber(bundle: ArtifactBundle, suite: string[], scenarioSlug: string)
   ];
 }
 
-class SpecState {
-  resolveVariant: (() => string | undefined) | undefined;
-  configureScenario: ((token: GivenToken) => GivenToken) | undefined;
-  testName: string | undefined;
-  projectName = "tests";
-  suite: string[] | undefined;
-  readonly baseUrl = process.env.SIMPLEBEHAV_BASE_URL ?? "http://localhost:5173";
-  adapter: SystemUnderTestBuilder | undefined;
-  outDir: string | undefined;
+export interface SpecOptions {
+  readonly projectName?: string;
+  readonly suite?: readonly string[];
+  readonly testName?: string;
+  readonly resolveVariant?: () => string | undefined;
+  readonly configureScenario?: (token: GivenToken) => GivenToken;
+  readonly baseUrl?: string;
+}
 
-  configure(builder: SystemUnderTestBuilder, outDir: string, projectName?: string): void {
-    this.adapter = builder;
-    this.outDir = outDir;
-    if (projectName && projectName.trim().length > 0) this.projectName = projectName;
+export class Spec {
+  private readonly projectName: string;
+  private readonly suite: string[];
+  private readonly testName: string | undefined;
+  private readonly resolveVariant: (() => string | undefined) | undefined;
+  private readonly configureScenario: ((token: GivenToken) => GivenToken) | undefined;
+  readonly baseUrl: string;
+
+  constructor(
+    private readonly adapter: SystemUnderTestBuilder,
+    private readonly outDir: string,
+    options: SpecOptions = {},
+  ) {
+    if (outDir === "") throw new Error("[simplebehav] Spec requires a non-empty output directory.");
+    this.projectName = options.projectName?.trim() ? options.projectName : "tests";
+    this.suite = [...(options.suite ?? [segment(this.projectName)])];
+    this.testName = options.testName;
+    this.resolveVariant = options.resolveVariant;
+    this.configureScenario = options.configureScenario;
+    this.baseUrl = options.baseUrl ?? process.env.SIMPLEBEHAV_BASE_URL ?? "http://localhost:5173";
   }
 
   async runScenarios(scenarios: readonly ScenarioDefinition[]): Promise<void> {
@@ -325,10 +340,9 @@ class SpecState {
 
     const adapter = this.adapter;
     const outDir = this.outDir;
-    const suite = [...(this.suite ?? [segment(this.projectName)])];
+    const suite = this.suite;
     const configureScenario = this.configureScenario;
     const resolveVariant = this.resolveVariant;
-    if (!adapter || !outDir) throw new Error("[simplebehav] Call Spec.configure(builder, outDir) before scenario().");
     const defaultVariant = entries.some((entry) => entry.variant === undefined) ? resolveVariant?.() : undefined;
     const titles = entries.map(({ name, variant }) => {
       const resolved = variant ?? defaultVariant;
@@ -350,13 +364,9 @@ class SpecState {
 
   scenario(name = this.testName): GivenToken {
     if (!name) throw new Error("[simplebehav] scenario name is missing");
-    if (!this.adapter || !this.outDir) throw new Error("[simplebehav] Call Spec.configure(builder, outDir) before scenario().");
     const variant = this.resolveVariant?.();
     const scenarioName = variant === undefined ? name : `${name}[${variant}]`;
-    const suite = this.suite ?? [segment(this.projectName)];
-    const token = new GivenToken(new ScenarioRunner(this.outDir, suite, scenarioName, this.adapter));
+    const token = new GivenToken(new ScenarioRunner(this.outDir, this.suite, scenarioName, this.adapter));
     return this.configureScenario ? this.configureScenario(token) : token;
   }
 }
-
-export const Spec = new SpecState();

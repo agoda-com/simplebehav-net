@@ -91,6 +91,27 @@ public class CheckoutTests : IScenarioDefaults
 `WithAuthenticatedUser()` and `WithPopulatedInventory()` apply to every test in the class.
 Scenario-specific setups (`Orders.ValidCard`) are added inline.
 
+### Configure custom NUnit fixtures after async setup
+
+`Spec.Configure` now applies to the current execution context. Configuration set
+inside an async `[OneTimeSetUp]` does not flow back to NUnit when setup returns.
+If your fixture used that pattern, keep the async initialization in `[OneTimeSetUp]`
+and move `Spec.Configure` to a synchronous `[SetUp]` or into the test:
+
+```csharp
+[OneTimeSetUp]
+public async Task InitializeFixture() =>
+    _builder = await CreateBuilderAsync();
+
+[SetUp]
+public void ConfigureScenario() =>
+    Spec.Configure(_builder, "artifacts");
+```
+
+If the builder is mutable, use a separate builder for each parallel test.
+Fixtures with `[PlaywrightScenario]` do not need to change. The attribute already
+configures `Spec` for each test.
+
 ### Artifact output
 
 Reports are published one page per test file, in a tree that mirrors the test source layout:

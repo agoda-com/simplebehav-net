@@ -8,7 +8,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -85,12 +89,9 @@ class ScenarioTest {
     fun scenarioRecordsGivenWhenThen() = runBlocking {
         val out = Files.createTempDirectory("simplebehav")
         val adapter = RecordingBuilder()
-        Spec.configure(adapter, out.toString(), "sample")
-        Spec.testName = "AddsItem"
-        Spec.testClass = ScenarioTest::class
-        Spec.configureScenario = null
+        val spec = Spec(adapter, out.toString(), "sample", "AddsItem", ScenarioTest::class)
 
-        Spec.scenario()
+        spec.scenario()
             .given(setup("catalog is stocked") {})
             .When<String>("user adds the item") { adapter.seen = it }
             .then("cart shows the item", object : Assertion {
@@ -111,15 +112,67 @@ class ScenarioTest {
     }
 
     @Test
+    fun parallelScenariosKeepTheirOwnFixturesAndReports() = runBlocking {
+        val root = Files.createTempDirectory("simplebehav-parallel")
+        val aConfigured = CompletableDeferred<Unit>()
+        val bConfigured = CompletableDeferred<Unit>()
+        val aRunning = CompletableDeferred<Unit>()
+        val bRunning = CompletableDeferred<Unit>()
+
+        suspend fun runScenario(
+            id: String,
+            awaitConfig: CompletableDeferred<Unit>?,
+            configured: CompletableDeferred<Unit>,
+            running: CompletableDeferred<Unit>,
+            otherRunning: CompletableDeferred<Unit>,
+        ) {
+            val out = root.resolve(id)
+            awaitConfig?.await()
+            val spec = Spec(
+                builder = RecordingBuilder("fixture-$id"),
+                outDir = out.toString(),
+                projectName = "suite-$id",
+                testName = "test-$id",
+                resolveVariant = { "variant-$id" },
+                configureScenario = { it.given(setup("defaults-$id") {}) },
+            )
+            configured.complete(Unit)
+            if (id == "a") bConfigured.await()
+
+            spec.scenario()
+                .When<String>("read fixture") { fixture ->
+                    running.complete(Unit)
+                    otherRunning.await()
+                    assertEquals("fixture-$id", fixture)
+                }
+                .then("fixture was read", assertion {})
+                .run()
+        }
+
+        withTimeout(5_000) {
+            val a = async(Dispatchers.Default) { runScenario("a", null, aConfigured, aRunning, bRunning) }
+            val b = async(Dispatchers.Default) { runScenario("b", aConfigured, bConfigured, bRunning, aRunning) }
+            a.await()
+            b.await()
+        }
+
+        for (id in listOf("a", "b")) {
+            val suite = root.resolve("$id/suite-$id")
+            val bundle = suite.resolve("test-${id}variant-$id/bundle.json")
+            val result = Json.decodeFromString<ArtifactBundle>(Files.readString(bundle))
+            assertEquals("test-$id[variant-$id]", result.title)
+            assertEquals("pass", result.status)
+            assertTrue(Files.readString(suite.resolve("index.html")).contains("Given defaults-$id"))
+        }
+    }
+
+    @Test
     fun failedScenarioStillWritesTheSuitePage() = runBlocking {
         val out = Files.createTempDirectory("simplebehav")
-        Spec.configure(RecordingBuilder(), out.toString(), "sample")
-        Spec.testName = "RejectsItem"
-        Spec.testClass = ScenarioTest::class
-        Spec.configureScenario = null
+        val spec = Spec(RecordingBuilder(), out.toString(), "sample", "RejectsItem", ScenarioTest::class)
 
         val failure = kotlin.test.assertFailsWith<IllegalStateException> {
-            Spec.scenario()
+            spec.scenario()
                 .When<String>("user adds the item") { }
                 .then("cart shows the item", object : Assertion {
                     override val label = "cart shows the item"
@@ -272,62 +325,52 @@ class ScenarioTest {
         for (duplicate in listOf("Order placed", "Order-placed")) {
             val out = Files.createTempDirectory("simplebehav-batch-collision")
             val adapter = FailureRecordingBuilder()
-            withBatchSpec(out, adapter) {
-                val effects = mutableListOf<String>()
-                Spec.configureScenario = { effects += "configure"; it }
-                fun definition(name: String) = ScenarioDefinition(name) { token ->
-                    effects += "build"
-                    token.given(setup("setup") {}).When<String>("act") { effects += "act" }
-                        .then("assert", assertion { effects += "assert" })
-                }
-                val failure = assertFailsWith<IllegalStateException> {
-                    Spec.runScenarios(listOf(definition("first"), definition("Order placed"), definition(duplicate)))
-                }
-                assertTrue(failure.message!!.contains("\"$duplicate\""))
-                assertTrue(failure.message!!.contains("\"Order placed\""))
-                assertTrue(failure.message!!.contains(out.resolve("sample/order-placed").toString()))
-                assertEquals(emptyList(), effects)
-                assertEquals(emptyList(), adapter.effects)
-                assertEquals(0L, Files.list(out).use { it.count() })
-                Spec.runScenarios(listOf(definition("first")))
-                assertTrue(Files.exists(out.resolve("sample/first/bundle.json")))
+            val effects = mutableListOf<String>()
+            val spec = Spec(adapter, out.toString(), "sample", configureScenario = { effects += "configure"; it })
+            fun definition(name: String) = ScenarioDefinition(name) { token ->
+                effects += "build"
+                token.given(setup("setup") {}).When<String>("act") { effects += "act" }
+                    .then("assert", assertion { effects += "assert" })
             }
+            val failure = assertFailsWith<IllegalStateException> {
+                spec.runScenarios(listOf(definition("first"), definition("Order placed"), definition(duplicate)))
+            }
+            assertTrue(failure.message!!.contains("\"$duplicate\""))
+            assertTrue(failure.message!!.contains("\"Order placed\""))
+            assertTrue(failure.message!!.contains(out.resolve("sample/order-placed").toString()))
+            assertEquals(emptyList(), effects)
+            assertEquals(emptyList(), adapter.effects)
+            assertEquals(0L, Files.list(out).use { it.count() })
+            spec.runScenarios(listOf(definition("first")))
+            assertTrue(Files.exists(out.resolve("sample/first/bundle.json")))
         }
     }
 
     @Test
-    fun batchesRunInOrderWithCapturedConfigurationAndVariants() = runBlocking {
+    fun batchesRunInOrderWithDefaultsAndExplicitVariants() = runBlocking {
         val out = Files.createTempDirectory("simplebehav-batch-order")
-        val other = Files.createTempDirectory("simplebehav-batch-other")
         val adapter = FailureRecordingBuilder()
-        withBatchSpec(out, adapter) {
-            val events = mutableListOf<String>()
-            var resolutions = 0
-            Spec.resolveVariant = { resolutions++; "default" }
-            Spec.configureScenario = { token ->
-                events += "configure"
-                Spec.configure(FailureRecordingBuilder(), other.toString(), "other")
-                Spec.testClass = ScenarioTest::class
-                Spec.resolveVariant = { "changed" }
-                Spec.configureScenario = null
-                token
-            }
-            fun definition(name: String, variant: String? = null) = ScenarioDefinition(name, variant) { token ->
-                events += "build $name $variant"
-                token.thenForBatch { events += "run $name $variant" }
-            }
-            Spec.runScenarios(listOf(definition("one"), definition("two", "mobile"), definition("two", "desktop")))
-            assertEquals(1, resolutions)
-            assertEquals(listOf(
-                "configure", "build one null", "run one null",
-                "configure", "build two mobile", "run two mobile",
-                "configure", "build two desktop", "run two desktop",
-            ), events)
-            for ((slug, title) in listOf("onedefault" to "one[default]", "twomobile" to "two[mobile]", "twodesktop" to "two[desktop]")) {
-                val bundle = Json.decodeFromString<ArtifactBundle>(Files.readString(out.resolve("sample/$slug/bundle.json")))
-                assertEquals(title, bundle.title)
-            }
-            assertEquals(0L, Files.list(other).use { it.count() })
+        val events = mutableListOf<String>()
+        var resolutions = 0
+        val spec = Spec(
+            adapter, out.toString(), "sample",
+            resolveVariant = { resolutions++; "default" },
+            configureScenario = { events += "configure"; it },
+        )
+        fun definition(name: String, variant: String? = null) = ScenarioDefinition(name, variant) { token ->
+            events += "build $name $variant"
+            token.thenForBatch { events += "run $name $variant" }
+        }
+        spec.runScenarios(listOf(definition("one"), definition("two", "mobile"), definition("two", "desktop")))
+        assertEquals(1, resolutions)
+        assertEquals(listOf(
+            "configure", "build one null", "run one null",
+            "configure", "build two mobile", "run two mobile",
+            "configure", "build two desktop", "run two desktop",
+        ), events)
+        for ((slug, title) in listOf("onedefault" to "one[default]", "twomobile" to "two[mobile]", "twodesktop" to "two[desktop]")) {
+            val bundle = Json.decodeFromString<ArtifactBundle>(Files.readString(out.resolve("sample/$slug/bundle.json")))
+            assertEquals(title, bundle.title)
         }
     }
 
@@ -335,8 +378,8 @@ class ScenarioTest {
     fun batchRejectsStandaloneCollisionAndPreservesArtifacts() = runBlocking {
         val out = Files.createTempDirectory("simplebehav-batch-standalone")
         val adapter = FailureRecordingBuilder()
-        withBatchSpec(out, adapter) {
-            Spec.scenario("Order placed").thenForBatch {}.run()
+        with(Spec(adapter, out.toString(), "sample")) {
+            scenario("Order placed").thenForBatch {}.run()
             val dir = out.resolve("sample/order-placed")
             val before = listOf("bundle.json", "cucumber.json", "trace.zip").associateWith {
                 Files.readAllBytes(dir.resolve(it)).toList()
@@ -345,7 +388,7 @@ class ScenarioTest {
             adapter.effects.clear()
             var built = false
             assertFailsWith<IllegalStateException> {
-                Spec.runScenarios(listOf(
+                runScenarios(listOf(
                     ScenarioDefinition("unused") { built = true; it.thenForBatch {} },
                     ScenarioDefinition("Order-placed") { built = true; it.thenForBatch {} },
                 ))
@@ -354,7 +397,7 @@ class ScenarioTest {
             assertEquals(emptyList(), adapter.effects)
             before.forEach { (name, bytes) -> assertEquals(bytes, Files.readAllBytes(dir.resolve(name)).toList()) }
             assertEquals(report, Files.readString(out.resolve("sample/index.html")))
-            Spec.runScenarios(listOf(ScenarioDefinition("unused") { it.thenForBatch {} }))
+            runScenarios(listOf(ScenarioDefinition("unused") { it.thenForBatch {} }))
         }
     }
 
@@ -364,28 +407,27 @@ class ScenarioTest {
         val executor = java.util.concurrent.Executors.newFixedThreadPool(2)
         try {
             runBlocking {
-                withBatchSpec(out, FailureRecordingBuilder()) {
-                    val start = java.util.concurrent.CountDownLatch(1)
-                    val attempts = listOf("left", "right").map { unique ->
-                        executor.submit(java.util.concurrent.Callable {
-                            start.await()
-                            runCatching {
-                                runBlocking {
-                                    Spec.runScenarios(listOf(
-                                        ScenarioDefinition(unique) { it.thenForBatch {} },
-                                        ScenarioDefinition("shared") { it.thenForBatch {} },
-                                    ))
-                                }
+                val start = java.util.concurrent.CountDownLatch(1)
+                val attempts = listOf("left", "right").map { unique ->
+                    executor.submit(java.util.concurrent.Callable {
+                        start.await()
+                        runCatching {
+                            runBlocking {
+                                Spec(FailureRecordingBuilder(), out.toString(), "sample").runScenarios(listOf(
+                                    ScenarioDefinition(unique) { it.thenForBatch {} },
+                                    ScenarioDefinition("shared") { it.thenForBatch {} },
+                                ))
                             }
-                        })
-                    }
-                    start.countDown()
-                    val results = attempts.map { it.get(5, java.util.concurrent.TimeUnit.SECONDS) }
-                    assertEquals(1, results.count { it.isSuccess })
-                    val loser = if (results[0].isFailure) "left" else "right"
-                    Spec.runScenarios(listOf(ScenarioDefinition(loser) { it.thenForBatch {} }))
-                    assertTrue(Files.exists(out.resolve("sample/$loser/bundle.json")))
+                        }
+                    })
                 }
+                start.countDown()
+                val results = attempts.map { it.get(5, java.util.concurrent.TimeUnit.SECONDS) }
+                assertEquals(1, results.count { it.isSuccess })
+                val loser = if (results[0].isFailure) "left" else "right"
+                Spec(FailureRecordingBuilder(), out.toString(), "sample")
+                    .runScenarios(listOf(ScenarioDefinition(loser) { it.thenForBatch {} }))
+                assertTrue(Files.exists(out.resolve("sample/$loser/bundle.json")))
             }
         } finally {
             executor.shutdownNow()
@@ -396,53 +438,50 @@ class ScenarioTest {
     fun reservedTokenCannotRunTwiceAndEmptyBatchDoesNothing() = runBlocking {
         val out = Files.createTempDirectory("simplebehav-batch-once")
         val adapter = FailureRecordingBuilder()
-        withBatchSpec(out, adapter) {
-            var resolves = 0
-            Spec.resolveVariant = { resolves++; null }
-            var configured = 0
-            Spec.configureScenario = { configured++; it }
-            Spec.runScenarios(emptyList())
-            assertEquals(0, resolves)
-            assertEquals(0, configured)
-            assertEquals(emptyList(), adapter.effects)
-            lateinit var retained: ThenToken
-            Spec.runScenarios(listOf(ScenarioDefinition("once") {
-                it.thenForBatch {}.also { token -> retained = token }
-            }))
-            val dir = out.resolve("sample/once")
-            val original = Files.readAllBytes(dir.resolve("bundle.json")).toList()
-            val effects = adapter.effects.toList()
-            assertFailsWith<IllegalStateException> { retained.run() }
-            assertEquals(effects, adapter.effects)
-            assertEquals(original, Files.readAllBytes(dir.resolve("bundle.json")).toList())
-        }
+        var resolves = 0
+        var configured = 0
+        val spec = Spec(
+            adapter, out.toString(), "sample",
+            resolveVariant = { resolves++; null },
+            configureScenario = { configured++; it },
+        )
+        spec.runScenarios(emptyList())
+        assertEquals(0, resolves)
+        assertEquals(0, configured)
+        assertEquals(emptyList(), adapter.effects)
+        lateinit var retained: ThenToken
+        spec.runScenarios(listOf(ScenarioDefinition("once") {
+            it.thenForBatch {}.also { token -> retained = token }
+        }))
+        val dir = out.resolve("sample/once")
+        val original = Files.readAllBytes(dir.resolve("bundle.json")).toList()
+        val effects = adapter.effects.toList()
+        assertFailsWith<IllegalStateException> { retained.run() }
+        assertEquals(effects, adapter.effects)
+        assertEquals(original, Files.readAllBytes(dir.resolve("bundle.json")).toList())
     }
 
     @Test
     fun batchesUseIndependentSuitesAndOutputRoots() = runBlocking {
         val first = Files.createTempDirectory("simplebehav-batch-root")
         val second = Files.createTempDirectory("simplebehav-batch-root")
-        withBatchSpec(first, FailureRecordingBuilder()) {
-            val definitions = listOf(ScenarioDefinition("same") { it.thenForBatch {} })
-            Spec.runScenarios(definitions)
-            Spec.configure(FailureRecordingBuilder(), first.toString(), "another")
-            Spec.runScenarios(definitions)
-            Spec.configure(FailureRecordingBuilder(), second.toString(), "sample")
-            Spec.runScenarios(definitions)
-            assertTrue(Files.exists(first.resolve("sample/same/bundle.json")))
-            assertTrue(Files.exists(first.resolve("another/same/bundle.json")))
-            assertTrue(Files.exists(second.resolve("sample/same/bundle.json")))
-        }
+        val definitions = listOf(ScenarioDefinition("same") { it.thenForBatch {} })
+        Spec(FailureRecordingBuilder(), first.toString(), "sample").runScenarios(definitions)
+        Spec(FailureRecordingBuilder(), first.toString(), "another").runScenarios(definitions)
+        Spec(FailureRecordingBuilder(), second.toString(), "sample").runScenarios(definitions)
+        assertTrue(Files.exists(first.resolve("sample/same/bundle.json")))
+        assertTrue(Files.exists(first.resolve("another/same/bundle.json")))
+        assertTrue(Files.exists(second.resolve("sample/same/bundle.json")))
     }
 
     @Test
     fun failedBatchRetainsReservationsForUnexecutedEntries() = runBlocking {
         val out = Files.createTempDirectory("simplebehav-batch-failure")
         val adapter = FailureRecordingBuilder()
-        withBatchSpec(out, adapter) {
+        with(Spec(adapter, out.toString(), "sample")) {
             var laterBuilt = false
             assertFailsWith<IllegalStateException> {
-                Spec.runScenarios(listOf(
+                runScenarios(listOf(
                     ScenarioDefinition("first") { token ->
                         token.thenForBatch { error("first failed") }
                     },
@@ -455,27 +494,10 @@ class ScenarioTest {
             assertTrue(!laterBuilt)
             adapter.effects.clear()
             assertFailsWith<IllegalStateException> {
-                Spec.scenario("later").thenForBatch {}.run()
+                scenario("later").thenForBatch {}.run()
             }
             assertEquals(emptyList(), adapter.effects)
             assertTrue(!Files.exists(out.resolve("sample/later")))
-        }
-    }
-
-    private suspend fun withBatchSpec(out: Path, adapter: SystemUnderTestBuilder, block: suspend () -> Unit) {
-        val previousClass = Spec.testClass
-        val previousResolver = Spec.resolveVariant
-        val previousConfigure = Spec.configureScenario
-        try {
-            Spec.configure(adapter, out.toString(), "sample")
-            Spec.testClass = null
-            Spec.resolveVariant = null
-            Spec.configureScenario = null
-            block()
-        } finally {
-            Spec.testClass = previousClass
-            Spec.resolveVariant = previousResolver
-            Spec.configureScenario = previousConfigure
         }
     }
 
@@ -495,7 +517,7 @@ private fun readSuitePage(root: java.nio.file.Path): String {
     return Files.readString(index)
 }
 
-private class RecordingBuilder : SystemUnderTestBuilder {
+private class RecordingBuilder(private val fixture: String = "widget") : SystemUnderTestBuilder {
     val applied = mutableListOf<String>()
     var seen: String? = null
     private val context = object : SetupContext {}
@@ -507,7 +529,7 @@ private class RecordingBuilder : SystemUnderTestBuilder {
     }
 
     @Suppress("UNCHECKED_CAST")
-    override fun <T : Any> construct(context: SetupContext, type: KClass<T>): T = "widget" as T
+    override fun <T : Any> construct(context: SetupContext, type: KClass<T>): T = fixture as T
 
     override suspend fun dispose() = Unit
 }

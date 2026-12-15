@@ -128,7 +128,6 @@ export async function openBrowser(): Promise<Browser> {
   return chromium.launch({ headless: !headed });
 }
 
-export function configurePage(page: Page, projectName: string, suite: string[]): void {
-  Spec.configure(new PlaywrightBuilder(page), process.env.SIMPLEBEHAV_ARTIFACTS ?? "artifacts", projectName);
-  Spec.suite = suite;
+export function configurePage(page: Page, projectName: string, suite: string[]): Spec {
+  return new Spec(new PlaywrightBuilder(page), process.env.SIMPLEBEHAV_ARTIFACTS ?? "artifacts", { projectName, suite });
 }
