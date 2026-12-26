@@ -1,6 +1,6 @@
 namespace SimpleBehav.SpecGen;
 
-/// <summary>Line hits merged from one or more Cobertura or LCOV reports.</summary>
+/// <summary>Line hits merged from one or more Cobertura, LCOV, or JaCoCo reports.</summary>
 public sealed class CoverageIndex
 {
     private readonly Dictionary<string, Dictionary<int, long>> _files = new(StringComparer.Ordinal);

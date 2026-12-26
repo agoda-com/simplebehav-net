@@ -16,6 +16,7 @@ public sealed record PatchLine(int Number, string Status, long? Hits, string? Te
 
 public sealed record PatchFile(
     string Path,
+    string Language,
     string Status,
     int Covered,
     int Uncovered,
@@ -30,6 +31,15 @@ public sealed record PatchCoverageSummary(
     int NotInstrumented,
     double? Percent);
 
+public sealed record PatchLanguageSummary(
+    string Language,
+    int Files,
+    int Covered,
+    int Uncovered,
+    int NotInstrumented,
+    double? Percent,
+    string Status);
+
 /// <summary>
 /// Patch coverage: of the lines changed since the default branch, how many instrumentable lines the test run hit.
 /// </summary>
@@ -39,6 +49,7 @@ public sealed record PatchCoverageReport(
     string MergeBase,
     string Head,
     PatchCoverageSummary Summary,
+    IReadOnlyList<PatchLanguageSummary> Languages,
     IReadOnlyList<PatchFile> Files)
 {
     public const int CurrentSchemaVersion = 1;
@@ -105,7 +116,7 @@ public static class PatchCoverage
                 patchLines.Add(new PatchLine(number, status, hits, text));
             }
 
-            files.Add(new PatchFile(change.Path, FileStatus(covered, uncovered), covered, uncovered, skipped, patchLines));
+            files.Add(new PatchFile(change.Path, LanguageOf(change.Path), FileStatus(covered, uncovered), covered, uncovered, skipped, patchLines));
         }
 
         var summaryCovered = files.Sum(f => f.Covered);
@@ -113,6 +124,27 @@ public static class PatchCoverage
         var summarySkipped = files.Sum(f => f.NotInstrumented);
         var instrumentable = summaryCovered + summaryUncovered;
         double? percent = instrumentable == 0 ? null : Math.Round(100.0 * summaryCovered / instrumentable, 2);
+        var languages = files
+            .GroupBy(f => f.Language)
+            .OrderBy(g => LanguageOrder(g.Key))
+            .ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g =>
+            {
+                var covered = g.Sum(f => f.Covered);
+                var uncovered = g.Sum(f => f.Uncovered);
+                var skipped = g.Sum(f => f.NotInstrumented);
+                var scored = covered + uncovered;
+                double? languagePercent = scored == 0 ? null : Math.Round(100.0 * covered / scored, 2);
+                return new PatchLanguageSummary(
+                    g.Key,
+                    g.Count(),
+                    covered,
+                    uncovered,
+                    skipped,
+                    languagePercent,
+                    LanguageStatus(covered, uncovered, skipped, g.Sum(f => f.Lines.Count)));
+            })
+            .ToList();
 
         return new PatchCoverageReport(
             PatchCoverageReport.CurrentSchemaVersion,
@@ -126,7 +158,17 @@ public static class PatchCoverage
                 summaryUncovered,
                 summarySkipped,
                 percent),
+            languages,
             files);
+    }
+
+    public static string LanguageOf(string path)
+    {
+        var ext = Path.GetExtension(path);
+        if (ext.Equals(".cs", StringComparison.OrdinalIgnoreCase)) return "csharp";
+        if (ext.Equals(".kt", StringComparison.OrdinalIgnoreCase) || ext.Equals(".kts", StringComparison.OrdinalIgnoreCase)) return "kotlin";
+        if (ext.Equals(".ts", StringComparison.OrdinalIgnoreCase) || ext.Equals(".tsx", StringComparison.OrdinalIgnoreCase)) return "typescript";
+        return "other";
     }
 
     public static string FormatStatus(PatchCoverageReport report)
@@ -134,9 +176,16 @@ public static class PatchCoverage
         var summary = report.Summary;
         var percent = summary.Percent is { } value ? $"{value:0.##}%" : "n/a";
         var status = OverallStatus(report);
+        var languages = report.Languages.Count == 0
+            ? ""
+            : " " + string.Join("; ", report.Languages.Select(l =>
+            {
+                var languagePercent = l.Percent is { } value ? $"{value:0.##}%" : "n/a";
+                return $"{l.Language} {languagePercent} ({l.Status})";
+            }));
         return $"Patch coverage {percent} ({status}) vs {report.Base}: " +
                $"{summary.Covered} covered, {summary.Uncovered} uncovered, {summary.NotInstrumented} not instrumented " +
-               $"across {summary.Files} file{(summary.Files == 1 ? "" : "s")}.";
+               $"across {summary.Files} file{(summary.Files == 1 ? "" : "s")}.{languages}";
     }
 
     public static string OverallStatus(PatchCoverageReport report)
@@ -148,6 +197,34 @@ public static class PatchCoverage
         return PatchStatus.Partial;
     }
 
+    /// <summary>
+    /// True when overall patch coverage, or any language with instrumentable changed lines, is below
+    /// <paramref name="min"/>. A language gap cannot hide behind another language's coverage.
+    /// </summary>
+    public static bool BelowFailUnder(PatchCoverageReport report, double min)
+    {
+        if (report.Summary.Percent is { } overall && overall < min) return true;
+        foreach (var language in report.Languages)
+        {
+            if (language.Percent is { } percent && percent < min) return true;
+        }
+        return false;
+    }
+
+    public static string FailUnderMessage(PatchCoverageReport report, double min)
+    {
+        var parts = new List<string>();
+        if (report.Summary.Percent is { } overall && overall < min)
+            parts.Add($"overall {overall:0.##}%");
+        foreach (var language in report.Languages)
+        {
+            if (language.Percent is { } percent && percent < min)
+                parts.Add($"{language.Language} {percent:0.##}%");
+        }
+        var detail = parts.Count == 0 ? "patch coverage" : string.Join(", ", parts);
+        return $"Patch coverage {detail} is below --fail-under {min:0.##}%.";
+    }
+
     private static string FileStatus(int covered, int uncovered)
     {
         if (covered + uncovered == 0) return PatchStatus.NotInstrumented;
@@ -155,6 +232,20 @@ public static class PatchCoverage
         if (covered == 0) return PatchStatus.Uncovered;
         return PatchStatus.Partial;
     }
+
+    private static string LanguageStatus(int covered, int uncovered, int skipped, int changedLines)
+    {
+        if (changedLines == 0) return PatchStatus.Empty;
+        return FileStatus(covered, uncovered);
+    }
+
+    private static int LanguageOrder(string language) => language switch
+    {
+        "csharp" => 0,
+        "kotlin" => 1,
+        "typescript" => 2,
+        _ => 3,
+    };
 
     private static void Relativize(CoverageIndex coverage, string repoRoot)
     {

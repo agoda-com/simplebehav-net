@@ -28,18 +28,31 @@ public static class PatchCoverageEmitter
         sb.AppendLine($"<p>{summary.Covered} covered &middot; {summary.Uncovered} uncovered &middot; {summary.NotInstrumented} not instrumented &middot; {summary.ChangedLines} changed line{(summary.ChangedLines == 1 ? "" : "s")} in {summary.Files} file{(summary.Files == 1 ? "" : "s")}</p>");
         sb.AppendLine("</div>");
 
+        if (report.Languages.Count > 0)
+        {
+            sb.AppendLine("<h2>Languages</h2>");
+            sb.AppendLine("<table class=\"files\"><thead><tr><th>Language</th><th>Status</th><th>Covered</th><th>Uncovered</th><th>Patch</th></tr></thead><tbody>");
+            foreach (var language in report.Languages)
+            {
+                var languagePercent = language.Percent is { } languageValue ? $"{languageValue:0.##}%" : "n/a";
+                sb.AppendLine($"<tr><td>{Esc(language.Language)}</td><td>{Pill(language.Status)}</td><td>{language.Covered}</td><td>{language.Uncovered}</td><td>{Esc(languagePercent)}</td></tr>");
+            }
+            sb.AppendLine("</tbody></table>");
+        }
+
         if (report.Files.Count == 0)
         {
             sb.AppendLine("<p class=\"empty\">No changed lines against the default branch.</p>");
         }
         else
         {
-            sb.AppendLine("<table class=\"files\"><thead><tr><th>File</th><th>Status</th><th>Covered</th><th>Uncovered</th><th>Patch</th></tr></thead><tbody>");
+            sb.AppendLine("<h2>Files</h2>");
+            sb.AppendLine("<table class=\"files\"><thead><tr><th>File</th><th>Language</th><th>Status</th><th>Covered</th><th>Uncovered</th><th>Patch</th></tr></thead><tbody>");
             foreach (var file in report.Files)
             {
                 var instrumentable = file.Covered + file.Uncovered;
                 var filePercent = instrumentable == 0 ? "n/a" : $"{Math.Round(100.0 * file.Covered / instrumentable, 2):0.##}%";
-                sb.AppendLine($"<tr><td><a href=\"#{Esc(Anchor(file.Path))}\"><code>{Esc(file.Path)}</code></a></td><td>{Pill(file.Status)}</td><td>{file.Covered}</td><td>{file.Uncovered}</td><td>{Esc(filePercent)}</td></tr>");
+                sb.AppendLine($"<tr><td><a href=\"#{Esc(Anchor(file.Path))}\"><code>{Esc(file.Path)}</code></a></td><td>{Esc(file.Language)}</td><td>{Pill(file.Status)}</td><td>{file.Covered}</td><td>{file.Uncovered}</td><td>{Esc(filePercent)}</td></tr>");
             }
             sb.AppendLine("</tbody></table>");
 
@@ -100,6 +113,7 @@ public static class PatchCoverageEmitter
   .pill.warn { background:var(--warn-bg); color:var(--warn); }
   .pill.muted { background:var(--alt); color:var(--muted); }
   .summary { border:1px solid var(--border); border-radius:6px; padding:12px 16px; background:var(--alt); margin-bottom:16px; }
+  table.files { margin-bottom:20px; }
   .percent { font-size:28px; font-weight:700; margin:0 0 4px; }
   table { width:100%; border-collapse:collapse; }
   th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); vertical-align:top; }

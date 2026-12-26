@@ -48,6 +48,40 @@ public class PatchCoverageTests
     }
 
     [Test]
+    public void Jacoco_ReadsKotlinLineHits()
+    {
+        const string jacoco = """
+            <?xml version="1.0"?>
+            <report name="kover">
+              <package name="simplebehav">
+                <sourcefile name="Spec.kt">
+                  <line nr="10" mi="0" ci="4"/>
+                  <line nr="11" mi="3" ci="0"/>
+                </sourcefile>
+              </package>
+            </report>
+            """;
+
+        var index = JacocoParser.Parse(jacoco);
+
+        Assert.That(index.Hits("simplebehav/Spec.kt", 10), Is.EqualTo(4));
+        Assert.That(index.Hits("DSL/kotlin/src/main/kotlin/simplebehav/Spec.kt", 11), Is.EqualTo(0));
+
+        var dir = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "report.xml"), jacoco);
+            var loaded = CoverageLoader.Load(dir);
+            Assert.That(loaded.Hits("simplebehav/Spec.kt", 10), Is.EqualTo(4));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Test]
     public void Lcov_ReadsDaRecords()
     {
         var index = LcovParser.Parse(Lcov);
@@ -65,7 +99,7 @@ public class PatchCoverageTests
         try
         {
             File.WriteAllText(Path.Combine(root, "coverage.cobertura.xml"), Cobertura);
-            File.WriteAllText(Path.Combine(root, "lcov.info"), Lcov);
+            File.WriteAllText(Path.Combine(root, "dsl-lcov.info"), Lcov);
 
             var index = CoverageLoader.Load(root);
 
@@ -143,6 +177,38 @@ public class PatchCoverageTests
         Assert.That(PatchCoverage.OverallStatus(report), Is.EqualTo(PatchStatus.Partial));
         Assert.That(report.Files.Single().Lines.Select(l => l.Status),
             Is.EqualTo(new[] { PatchStatus.Covered, PatchStatus.Uncovered, PatchStatus.Covered, PatchStatus.NotInstrumented }));
+        Assert.That(report.Files.Single().Language, Is.EqualTo("csharp"));
+        Assert.That(report.Languages.Single().Language, Is.EqualTo("csharp"));
+    }
+
+    [Test]
+    public void Compute_ReportsPatchStatusPerLanguage()
+    {
+        var coverage = new CoverageIndex();
+        coverage.Add("DSL/dotnet/SimpleBehav/Spec.cs", 4, 1);
+        coverage.Add("simplebehav/Spec.kt", 8, 0);
+        coverage.Add("DSL/typescript/src/index.ts", 2, 3);
+
+        var report = PatchCoverage.Compute(
+            "origin/main",
+            "aaa",
+            "bbb",
+            [
+                new ChangedFile("DSL/dotnet/SimpleBehav/Spec.cs", [4]),
+                new ChangedFile("DSL/kotlin/src/main/kotlin/simplebehav/Spec.kt", [8]),
+                new ChangedFile("DSL/typescript/src/index.ts", [2]),
+            ],
+            coverage);
+
+        Assert.That(report.Languages.Select(l => (l.Language, l.Status, l.Percent)), Is.EqualTo(new[]
+        {
+            ("csharp", PatchStatus.Covered, 100.0),
+            ("kotlin", PatchStatus.Uncovered, 0.0),
+            ("typescript", PatchStatus.Covered, 100.0),
+        }));
+        Assert.That(PatchCoverage.FormatStatus(report), Does.Contain("kotlin 0% (uncovered)"));
+        Assert.That(PatchCoverage.BelowFailUnder(report, 100), Is.True);
+        Assert.That(PatchCoverage.FailUnderMessage(report, 100), Does.Contain("kotlin 0%"));
     }
 
     [Test]

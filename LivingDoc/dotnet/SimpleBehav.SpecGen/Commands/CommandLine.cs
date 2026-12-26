@@ -16,7 +16,7 @@ internal static class CommandLine
         Console.Error.WriteLine("                          Confluence credentials: CONFLUENCE_BASE_URL, CONFLUENCE_USER, CONFLUENCE_TOKEN (environment only)");
         Console.Error.WriteLine("  simplebehav-gen --patch-coverage --out <dir> [--coverage <file-or-dir>]");
         Console.Error.WriteLine("                          [--base <ref>] [--repo <dir>] [--fail-under <percent>]");
-        Console.Error.WriteLine("                                                      # test coverage vs git diff to the default branch");
+        Console.Error.WriteLine("                                                      # Cobertura, LCOV, or JaCoCo vs git diff to the default branch");
     }
 
     /// <summary>Resolves a command from argv, or null with an error message when parsing fails.</summary>

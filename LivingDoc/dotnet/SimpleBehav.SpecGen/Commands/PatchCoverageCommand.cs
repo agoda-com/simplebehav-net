@@ -24,7 +24,7 @@ internal sealed class PatchCoverageCommand(
         var coveragePath = coverage ?? DefaultCoveragePath(git.RepoRoot);
         if (coveragePath is null)
         {
-            Console.Error.WriteLine("Missing --coverage <file-or-dir>. Pass a Cobertura XML, LCOV file, or a directory of reports.");
+            Console.Error.WriteLine("Missing --coverage <file-or-dir>. Pass a Cobertura XML, LCOV, or JaCoCo file, or a directory of reports.");
             return 1;
         }
         if (!Path.IsPathRooted(coveragePath))
@@ -63,9 +63,9 @@ internal sealed class PatchCoverageCommand(
             Console.WriteLine($"  uncovered {file.Path}: {missed}");
         }
 
-        if (threshold is { } min && report.Summary.Percent is { } percent && percent < min)
+        if (threshold is { } min && PatchCoverage.BelowFailUnder(report, min))
         {
-            Console.Error.WriteLine($"Patch coverage {percent:0.##}% is below --fail-under {min:0.##}%.");
+            Console.Error.WriteLine(PatchCoverage.FailUnderMessage(report, min));
             return 4;
         }
 

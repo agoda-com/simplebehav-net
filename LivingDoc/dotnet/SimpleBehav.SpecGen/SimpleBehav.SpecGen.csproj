@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <PackageId>SimpleBehav.SpecGen</PackageId>
-    <Description>CLI tool — generates SimpleBehav test stubs from spec markdown files, living documentation from test source, and patch coverage from Cobertura or LCOV reports.</Description>
+    <Description>CLI tool — generates SimpleBehav test stubs from spec markdown files, living documentation from test source, and patch coverage from Cobertura, LCOV, or JaCoCo reports.</Description>
     <IsPackable>true</IsPackable>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>simplebehav-gen</ToolCommandName>

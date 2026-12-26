@@ -111,3 +111,26 @@ public class MinMaxRateSettingTests : IScenarioDefaults
 **Contract tests.** The library itself has no Pact contracts. Consumer-side Pact usage (downstream stub lifecycle) is validated via the MinMaxRateSetting proof of concept and documented in the migration guide.
 
 **Feature flags.** None. The library has no feature-flag dependency. Adoption is opt-in per team.
+
+## Polyglot DSL and patch coverage
+
+SimpleBehav is feature-equivalent across C#, Kotlin, and TypeScript. A DSL change is complete when
+each language implements it and tests hit the changed lines in that language.
+
+Living documentation already uses one generator for `.cs`, `.kt`, and `.ts`. Patch coverage follows
+the same shape:
+
+1. Each language test run writes line coverage. .NET writes Cobertura (`coverlet`). Kotlin writes
+   JaCoCo XML (Kover; Kover does not emit Cobertura or LCOV). TypeScript writes LCOV (Node test
+   coverage).
+2. `simplebehav-gen --patch-coverage` merges those reports into one line-hit index. Paths match by
+   suffix, so `simplebehav/Spec.kt` scores `DSL/kotlin/src/main/kotlin/simplebehav/Spec.kt`.
+3. The merged index is scored against the git diff to the default branch.
+4. The report shows overall patch status and per-language patch status for csharp, kotlin, and
+   typescript.
+
+When adding a DSL feature, implement it in `DSL/dotnet`, `DSL/kotlin`, and `DSL/typescript`, cover
+each language with tests, collect all three coverage reports, and read the per-language patch
+status. A language whose changed lines were not hit shows as uncovered even if the other languages
+are fully covered. `--fail-under` uses the same rule: a language below the threshold fails the
+check even when the combined percentage is high.

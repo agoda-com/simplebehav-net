@@ -20,7 +20,7 @@ product writes a prompt ─▶ agent writes the scenario ─▶ CI runs it ─�
 | Per-scenario result + Playwright trace, one report page per test file | ✅ shipped |
 | **Living documentation** generated from test source, published as a static site | ✅ shipped |
 | Pass/fail on the living doc, `suite.json` manifest, and a "changes since baseline" list (added / removed / reworded / now failing) | ✅ shipped |
-| Patch coverage from Cobertura or LCOV, scored against the git diff to the default branch | ✅ shipped |
+| Patch coverage from Cobertura, LCOV, or JaCoCo, scored per language against the git diff to the default branch | ✅ shipped |
 | Visual "what changed" — step-level and screenshot diff, MR comment | 🔜 next |
 | Prompt → scenario via an MCP engine for Claude, extending missing building blocks on request | 🔜 planned |
 | Kotlin and TypeScript implementations emitting the same artifact formats (`bundle.json`, `cucumber.json`, suite `index.html`) | ✅ shipped |
@@ -171,21 +171,29 @@ public/<latest | mr/<iid> | commit/<sha>>/
 
 A test run writes coverage; `simplebehav-gen --patch-coverage` scores that report against the current
 git diff to the default branch and shows patch status: which changed lines were hit, which were missed,
-and the patch coverage percentage.
+and the patch coverage percentage. The same report covers C#, Kotlin, and TypeScript, so a DSL change
+stays feature-equivalent only when each language's patch is covered.
 
 ```
 dotnet test --collect:"XPlat Code Coverage" --results-directory TestResults
-simplebehav-gen --patch-coverage --coverage TestResults --out coverage-report
+(cd kotlin && ./gradlew :koverXmlReport)
+(cd DSL/typescript && npm run test:coverage)
+simplebehav-gen --patch-coverage --coverage coverage-in --out coverage-report
 ```
 
-`--coverage` accepts a Cobertura XML file (`coverage.cobertura.xml`), an LCOV file (`lcov.info`), or a
-directory of those reports. Reports from several test projects are merged. `--base` overrides the
-default branch (`origin/HEAD`, then `origin/main`). `--fail-under <percent>` exits 4 when patch
-coverage is below the threshold.
+`--coverage` accepts a Cobertura XML file (`coverage.cobertura.xml`), an LCOV file (`lcov.info`), a
+Kover/JaCoCo XML file, or a directory of those reports. Reports from several languages and test
+projects are merged. `--base` overrides the default branch (`origin/HEAD`, then `origin/main`).
+`--fail-under <percent>` exits 4 when overall patch coverage, or any language with instrumentable
+changed lines, is below the threshold.
+
+When adding a DSL feature, implement it in C#, Kotlin, and TypeScript, cover each language with tests,
+and read the per-language patch status. A language whose changed lines were not hit shows as uncovered
+even if the other languages are fully covered.
 
 ```
 coverage-report/
-  index.html             patch status: summary, per-file result, changed lines
+  index.html             patch status: summary, per-language result, per-file result, changed lines
   patch-coverage.json    machine-readable form of the same result
 ```
 

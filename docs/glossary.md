@@ -8,7 +8,7 @@
 | BFF | Backend For Frontend — the ASP.NET Core server under test. |
 | DSL | Domain-Specific Language — the fluent C# API provided by SimpleBehav. |
 | Living Docs | Auto-generated HTML test reports that describe system behaviour in human-readable form, kept in sync with the test suite. |
-| Patch coverage | Share of instrumentable lines changed since the default branch that a test run hit. Computed from Cobertura or LCOV reports. |
+| Patch coverage | Share of instrumentable lines changed since the default branch that a test run hit. Computed from Cobertura, LCOV, or JaCoCo reports, and broken down by C#, Kotlin, and TypeScript. |
 | Pact | Contract testing tool. The consumer defines expected interactions; the provider verifies them. Used here to generate WireMock stubs for downstream services. |
 | Reqnroll | .NET implementation of Cucumber / Gherkin. The framework these docs compare against. |
 | SimpleBehav | This library. |
