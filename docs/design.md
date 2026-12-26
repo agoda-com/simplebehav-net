@@ -114,11 +114,18 @@ public class MinMaxRateSettingTests : IScenarioDefaults
 
 ## Polyglot DSL and patch coverage
 
-SimpleBehav is feature-equivalent across C#, Kotlin, and TypeScript. A DSL change is complete when
-each language implements it and tests hit the changed lines in that language.
+SimpleBehav is feature-equivalent across C#, Kotlin, and TypeScript. Polyglot support lives in the
+DSL: `DSL/dotnet`, `DSL/kotlin`, and `DSL/typescript` implement the same Given / When / Then chain
+and artifact format. `DSL/dotnet/SimpleBehav.Polyglot` reads that chain from `.cs`, `.kt`, and `.ts`
+test source.
 
-Living documentation already uses one generator for `.cs`, `.kt`, and `.ts`. Patch coverage follows
-the same shape:
+Living documentation, patch coverage, stub generation, and Confluence publishing are C# tooling in
+`LivingDoc/dotnet/SimpleBehav.SpecGen`. They call the polyglot reader. They are not reimplemented in
+Kotlin or TypeScript.
+
+A DSL change is complete when each language implements it and tests hit the changed lines in that
+language. Living documentation already uses one generator for `.cs`, `.kt`, and `.ts`. Patch coverage
+follows the same shape:
 
 1. Each language test run writes line coverage. .NET writes Cobertura (`coverlet`). Kotlin writes
    JaCoCo XML (Kover; Kover does not emit Cobertura or LCOV). TypeScript writes LCOV (Node test
@@ -130,7 +137,8 @@ the same shape:
    typescript.
 
 When adding a DSL feature, implement it in `DSL/dotnet`, `DSL/kotlin`, and `DSL/typescript`, cover
-each language with tests, collect all three coverage reports, and read the per-language patch
-status. A language whose changed lines were not hit shows as uncovered even if the other languages
-are fully covered. `--fail-under` uses the same rule: a language below the threshold fails the
-check even when the combined percentage is high.
+each language with tests, collect all three coverage reports, and read the DSL language patch
+status. A language whose changed DSL lines were not hit shows as uncovered even if the other
+languages are fully covered. `--fail-under` uses the same rule for DSL languages: a DSL language
+below the threshold fails the check even when the combined percentage is high. Tooling changes stay
+in the overall score and do not create a Kotlin or TypeScript gap.

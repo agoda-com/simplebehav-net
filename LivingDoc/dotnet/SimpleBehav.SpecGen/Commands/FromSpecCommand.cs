@@ -13,7 +13,7 @@ internal sealed class FromSpecCommand(string specPath, string outDir) : ICommand
         Directory.CreateDirectory(outDir);
 
         var specSource = await File.ReadAllTextAsync(specPath);
-        var scenarios = SpecParser.ParseSpecMarkdown(specSource);
+        var scenarios = SpecMarkdownParser.Parse(specSource);
         var featureName = Path.GetFileNameWithoutExtension(specPath)
             .Replace("-", "")
             .Replace("_", "");

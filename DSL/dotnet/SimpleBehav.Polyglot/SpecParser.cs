@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace SimpleBehav.SpecGen;
+namespace SimpleBehav.Polyglot;
 
 /// <param name="TypeArg">
 /// Generic type on the call when present (e.g. <c>CheckoutPage</c> from <c>.When&lt;CheckoutPage&gt;(...)</c>).
@@ -74,51 +74,6 @@ public static class SpecParser
         return scenarios;
     }
 
-    /// <summary>
-    /// Mode 2: parse structured spec markdown → scenarios.
-    /// Expects ## Scenario: headers with Given/When/Then/And bullet lines.
-    /// </summary>
-    public static IReadOnlyList<Scenario> ParseSpecMarkdown(string markdown)
-    {
-        var scenarios = new List<Scenario>();
-        var lines = markdown.Split('\n', StringSplitOptions.TrimEntries);
-
-        string? scenarioTitle = null;
-        bool isProvesBug = false;
-        var steps = new List<ScenarioStep>();
-
-        foreach (var line in lines)
-        {
-            if (line.StartsWith("## Scenario:"))
-            {
-                if (scenarioTitle != null)
-                    scenarios.Add(new Scenario(ToMethodName(scenarioTitle), isProvesBug, steps.ToList()));
-
-                scenarioTitle = line["## Scenario:".Length..].Trim();
-                isProvesBug = scenarioTitle.Contains("[ProvesBug]", StringComparison.OrdinalIgnoreCase);
-                scenarioTitle = scenarioTitle.Replace("[ProvesBug]", "", StringComparison.OrdinalIgnoreCase).Trim();
-                steps = [];
-                continue;
-            }
-
-            if (scenarioTitle == null) continue;
-
-            foreach (var keyword in new[] { "- Given:", "- When:", "- Then:", "- And:" })
-            {
-                if (!line.StartsWith(keyword, StringComparison.OrdinalIgnoreCase)) continue;
-                var type = keyword.TrimStart('-').TrimEnd(':').Trim();
-                var label = line[keyword.Length..].Trim();
-                steps.Add(new ScenarioStep(type, label));
-                break;
-            }
-        }
-
-        if (scenarioTitle != null)
-            scenarios.Add(new Scenario(ToMethodName(scenarioTitle), isProvesBug, steps.ToList()));
-
-        return scenarios;
-    }
-
     private static IReadOnlyList<ScenarioStep> ExtractChainSteps(MethodDeclarationSyntax method)
     {
         var steps = new List<ScenarioStep>();
@@ -151,12 +106,5 @@ public static class SpecParser
         }
 
         return steps;
-    }
-
-    private static string ToMethodName(string title)
-    {
-        var words = title.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return string.Join("_", words.Select(w =>
-            string.Concat(w.Where(char.IsLetterOrDigit))));
     }
 }

@@ -184,12 +184,13 @@ simplebehav-gen --patch-coverage --coverage coverage-in --out coverage-report
 `--coverage` accepts a Cobertura XML file (`coverage.cobertura.xml`), an LCOV file (`lcov.info`), a
 Kover/JaCoCo XML file, or a directory of those reports. Reports from several languages and test
 projects are merged. `--base` overrides the default branch (`origin/HEAD`, then `origin/main`).
-`--fail-under <percent>` exits 4 when overall patch coverage, or any language with instrumentable
-changed lines, is below the threshold.
+`--fail-under <percent>` exits 4 when overall patch coverage, or any DSL language with instrumentable
+changed lines, is below the threshold. Living docs and patch coverage stay C# tooling; the DSL is
+what stays feature-equivalent across C#, Kotlin, and TypeScript.
 
 When adding a DSL feature, implement it in C#, Kotlin, and TypeScript, cover each language with tests,
-and read the per-language patch status. A language whose changed lines were not hit shows as uncovered
-even if the other languages are fully covered.
+and read the DSL language patch status. A language whose changed DSL lines were not hit shows as
+uncovered even if the other languages are fully covered.
 
 ```
 coverage-report/

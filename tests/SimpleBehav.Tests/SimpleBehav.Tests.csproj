@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Playwright\dotnet\SimpleBehav.NUnit\SimpleBehav.NUnit.csproj" />
     <ProjectReference Include="..\..\Playwright\dotnet\SimpleBehav.Playwright\SimpleBehav.Playwright.csproj" />
+    <ProjectReference Include="..\..\DSL\dotnet\SimpleBehav.Polyglot\SimpleBehav.Polyglot.csproj" />
     <ProjectReference Include="..\..\LivingDoc\dotnet\SimpleBehav.SpecGen\SimpleBehav.SpecGen.csproj" />
   </ItemGroup>
 

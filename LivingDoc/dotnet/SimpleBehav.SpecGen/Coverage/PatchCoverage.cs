@@ -17,6 +17,7 @@ public sealed record PatchLine(int Number, string Status, long? Hits, string? Te
 public sealed record PatchFile(
     string Path,
     string Language,
+    string Surface,
     string Status,
     int Covered,
     int Uncovered,
@@ -50,6 +51,7 @@ public sealed record PatchCoverageReport(
     string Head,
     PatchCoverageSummary Summary,
     IReadOnlyList<PatchLanguageSummary> Languages,
+    IReadOnlyList<PatchLanguageSummary> DslLanguages,
     IReadOnlyList<PatchFile> Files)
 {
     public const int CurrentSchemaVersion = 1;
@@ -116,7 +118,7 @@ public static class PatchCoverage
                 patchLines.Add(new PatchLine(number, status, hits, text));
             }
 
-            files.Add(new PatchFile(change.Path, LanguageOf(change.Path), FileStatus(covered, uncovered), covered, uncovered, skipped, patchLines));
+            files.Add(new PatchFile(change.Path, LanguageOf(change.Path), SurfaceOf(change.Path), FileStatus(covered, uncovered), covered, uncovered, skipped, patchLines));
         }
 
         var summaryCovered = files.Sum(f => f.Covered);
@@ -124,27 +126,8 @@ public static class PatchCoverage
         var summarySkipped = files.Sum(f => f.NotInstrumented);
         var instrumentable = summaryCovered + summaryUncovered;
         double? percent = instrumentable == 0 ? null : Math.Round(100.0 * summaryCovered / instrumentable, 2);
-        var languages = files
-            .GroupBy(f => f.Language)
-            .OrderBy(g => LanguageOrder(g.Key))
-            .ThenBy(g => g.Key, StringComparer.Ordinal)
-            .Select(g =>
-            {
-                var covered = g.Sum(f => f.Covered);
-                var uncovered = g.Sum(f => f.Uncovered);
-                var skipped = g.Sum(f => f.NotInstrumented);
-                var scored = covered + uncovered;
-                double? languagePercent = scored == 0 ? null : Math.Round(100.0 * covered / scored, 2);
-                return new PatchLanguageSummary(
-                    g.Key,
-                    g.Count(),
-                    covered,
-                    uncovered,
-                    skipped,
-                    languagePercent,
-                    LanguageStatus(covered, uncovered, skipped, g.Sum(f => f.Lines.Count)));
-            })
-            .ToList();
+        var languages = SummarizeLanguages(files);
+        var dslLanguages = SummarizeLanguages(files.Where(f => f.Surface == "dsl"));
 
         return new PatchCoverageReport(
             PatchCoverageReport.CurrentSchemaVersion,
@@ -159,15 +142,32 @@ public static class PatchCoverage
                 summarySkipped,
                 percent),
             languages,
+            dslLanguages,
             files);
     }
 
     public static string LanguageOf(string path)
     {
+        var normalized = path.Replace('\\', '/');
+        if (normalized.StartsWith("DSL/dotnet/", StringComparison.OrdinalIgnoreCase)) return "csharp";
+        if (normalized.StartsWith("DSL/kotlin/", StringComparison.OrdinalIgnoreCase)) return "kotlin";
+        if (normalized.StartsWith("DSL/typescript/", StringComparison.OrdinalIgnoreCase)) return "typescript";
+
         var ext = Path.GetExtension(path);
         if (ext.Equals(".cs", StringComparison.OrdinalIgnoreCase)) return "csharp";
         if (ext.Equals(".kt", StringComparison.OrdinalIgnoreCase) || ext.Equals(".kts", StringComparison.OrdinalIgnoreCase)) return "kotlin";
         if (ext.Equals(".ts", StringComparison.OrdinalIgnoreCase) || ext.Equals(".tsx", StringComparison.OrdinalIgnoreCase)) return "typescript";
+        return "other";
+    }
+
+    public static string SurfaceOf(string path)
+    {
+        var normalized = path.Replace('\\', '/');
+        if (normalized.StartsWith("DSL/", StringComparison.OrdinalIgnoreCase)) return "dsl";
+        if (normalized.StartsWith("Playwright/", StringComparison.OrdinalIgnoreCase)
+            || normalized.StartsWith("Ktor/", StringComparison.OrdinalIgnoreCase)) return "adapter";
+        if (normalized.StartsWith("LivingDoc/", StringComparison.OrdinalIgnoreCase)
+            || normalized.StartsWith("scripts/", StringComparison.OrdinalIgnoreCase)) return "tooling";
         return "other";
     }
 
@@ -204,7 +204,7 @@ public static class PatchCoverage
     public static bool BelowFailUnder(PatchCoverageReport report, double min)
     {
         if (report.Summary.Percent is { } overall && overall < min) return true;
-        foreach (var language in report.Languages)
+        foreach (var language in report.DslLanguages)
         {
             if (language.Percent is { } percent && percent < min) return true;
         }
@@ -216,14 +216,37 @@ public static class PatchCoverage
         var parts = new List<string>();
         if (report.Summary.Percent is { } overall && overall < min)
             parts.Add($"overall {overall:0.##}%");
-        foreach (var language in report.Languages)
+        foreach (var language in report.DslLanguages)
         {
             if (language.Percent is { } percent && percent < min)
-                parts.Add($"{language.Language} {percent:0.##}%");
+                parts.Add($"dsl {language.Language} {percent:0.##}%");
         }
         var detail = parts.Count == 0 ? "patch coverage" : string.Join(", ", parts);
         return $"Patch coverage {detail} is below --fail-under {min:0.##}%.";
     }
+
+    private static List<PatchLanguageSummary> SummarizeLanguages(IEnumerable<PatchFile> files) =>
+        files
+            .GroupBy(f => f.Language)
+            .OrderBy(g => LanguageOrder(g.Key))
+            .ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g =>
+            {
+                var covered = g.Sum(f => f.Covered);
+                var uncovered = g.Sum(f => f.Uncovered);
+                var skipped = g.Sum(f => f.NotInstrumented);
+                var scored = covered + uncovered;
+                double? languagePercent = scored == 0 ? null : Math.Round(100.0 * covered / scored, 2);
+                return new PatchLanguageSummary(
+                    g.Key,
+                    g.Count(),
+                    covered,
+                    uncovered,
+                    skipped,
+                    languagePercent,
+                    LanguageStatus(covered, uncovered, skipped, g.Sum(f => f.Lines.Count)));
+            })
+            .ToList();
 
     private static string FileStatus(int covered, int uncovered)
     {

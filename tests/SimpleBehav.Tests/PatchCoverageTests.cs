@@ -207,8 +207,29 @@ public class PatchCoverageTests
             ("typescript", PatchStatus.Covered, 100.0),
         }));
         Assert.That(PatchCoverage.FormatStatus(report), Does.Contain("kotlin 0% (uncovered)"));
+        Assert.That(report.DslLanguages.Select(l => l.Language), Is.EqualTo(new[] { "csharp", "kotlin", "typescript" }));
         Assert.That(PatchCoverage.BelowFailUnder(report, 100), Is.True);
-        Assert.That(PatchCoverage.FailUnderMessage(report, 100), Does.Contain("kotlin 0%"));
+        Assert.That(PatchCoverage.FailUnderMessage(report, 100), Does.Contain("dsl kotlin 0%"));
+    }
+
+    [Test]
+    public void Compute_KeepsToolingOutOfTheDslLanguageGate()
+    {
+        var coverage = new CoverageIndex();
+        coverage.Add("LivingDoc/dotnet/SimpleBehav.SpecGen/Program.cs", 4, 0);
+
+        var report = PatchCoverage.Compute(
+            "origin/main",
+            "aaa",
+            "bbb",
+            [new ChangedFile("LivingDoc/dotnet/SimpleBehav.SpecGen/Program.cs", [4])],
+            coverage);
+
+        Assert.That(report.Files.Single().Surface, Is.EqualTo("tooling"));
+        Assert.That(report.DslLanguages, Is.Empty);
+        Assert.That(PatchCoverage.BelowFailUnder(report, 100), Is.True);
+        Assert.That(PatchCoverage.FailUnderMessage(report, 100), Does.Contain("overall 0%"));
+        Assert.That(PatchCoverage.FailUnderMessage(report, 100), Does.Not.Contain("dsl "));
     }
 
     [Test]

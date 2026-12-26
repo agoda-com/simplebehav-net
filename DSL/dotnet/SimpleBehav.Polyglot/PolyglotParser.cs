@@ -1,4 +1,4 @@
-namespace SimpleBehav.SpecGen;
+namespace SimpleBehav.Polyglot;
 
 /// <summary>
 /// Reads Given / When / Then chains from Kotlin (JUnit) and TypeScript (node:test) sources.
