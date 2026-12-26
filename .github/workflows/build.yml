@@ -40,7 +40,19 @@ jobs:
         run: pwsh tests/SimpleBehav.Tests/bin/Release/net8.0/playwright.ps1 install chromium --with-deps
 
       - name: Test
-        run: dotnet test SimpleBehav.sln --no-build --configuration Release
+        run: dotnet test SimpleBehav.sln --no-build --configuration Release --collect:"XPlat Code Coverage" --results-directory TestResults
+
+      - name: Patch coverage
+        run: |
+          git fetch origin main
+          dotnet run --project LivingDoc/dotnet/SimpleBehav.SpecGen --configuration Release --no-build -- \
+            --patch-coverage --coverage TestResults --out coverage-report --base origin/main --repo .
+
+      - name: Publish patch coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: patch-coverage
+          path: coverage-report
 
       - name: Pack
         id: pack

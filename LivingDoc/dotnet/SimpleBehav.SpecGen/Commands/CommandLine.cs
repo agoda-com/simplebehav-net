@@ -14,6 +14,9 @@ internal static class CommandLine
         Console.Error.WriteLine("                           [--reports-url <https://…>]]");
         Console.Error.WriteLine("                                                      # all tests → living doc site (HTML), optionally → Confluence");
         Console.Error.WriteLine("                          Confluence credentials: CONFLUENCE_BASE_URL, CONFLUENCE_USER, CONFLUENCE_TOKEN (environment only)");
+        Console.Error.WriteLine("  simplebehav-gen --patch-coverage --out <dir> [--coverage <file-or-dir>]");
+        Console.Error.WriteLine("                          [--base <ref>] [--repo <dir>] [--fail-under <percent>]");
+        Console.Error.WriteLine("                                                      # test coverage vs git diff to the default branch");
     }
 
     /// <summary>Resolves a command from argv, or null with an error message when parsing fails.</summary>
@@ -21,7 +24,7 @@ internal static class CommandLine
     {
         error = null;
 
-        if (args.Length < 2)
+        if (args.Length == 0)
         {
             error = null; // caller prints usage
             return null;
@@ -30,7 +33,25 @@ internal static class CommandLine
         var outDir = Option(args, "--out");
         if (outDir is null)
         {
-            error = "Missing --out <dir>";
+            error = args[0] is "--livingdoc" or "--from-spec" or "--patch-coverage" || args.Length >= 2
+                ? "Missing --out <dir>"
+                : null;
+            return null;
+        }
+
+        if (args[0] == "--patch-coverage")
+        {
+            return new PatchCoverageCommand(
+                outDir: outDir,
+                coverage: Option(args, "--coverage"),
+                baseRef: Option(args, "--base"),
+                repo: Option(args, "--repo"),
+                failUnder: Option(args, "--fail-under"));
+        }
+
+        if (args.Length < 2)
+        {
+            error = null; // caller prints usage
             return null;
         }
 

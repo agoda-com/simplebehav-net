@@ -20,6 +20,7 @@ product writes a prompt ─▶ agent writes the scenario ─▶ CI runs it ─�
 | Per-scenario result + Playwright trace, one report page per test file | ✅ shipped |
 | **Living documentation** generated from test source, published as a static site | ✅ shipped |
 | Pass/fail on the living doc, `suite.json` manifest, and a "changes since baseline" list (added / removed / reworded / now failing) | ✅ shipped |
+| Patch coverage from Cobertura or LCOV, scored against the git diff to the default branch | ✅ shipped |
 | Visual "what changed" — step-level and screenshot diff, MR comment | 🔜 next |
 | Prompt → scenario via an MCP engine for Claude, extending missing building blocks on request | 🔜 planned |
 | Kotlin and TypeScript implementations emitting the same artifact formats (`bundle.json`, `cucumber.json`, suite `index.html`) | ✅ shipped |
@@ -166,6 +167,31 @@ public/<latest | mr/<iid> | commit/<sha>>/
   <Assembly>/…/index.html     the evidence (traces)
 ```
 
+### Patch coverage
+
+A test run writes coverage; `simplebehav-gen --patch-coverage` scores that report against the current
+git diff to the default branch and shows patch status: which changed lines were hit, which were missed,
+and the patch coverage percentage.
+
+```
+dotnet test --collect:"XPlat Code Coverage" --results-directory TestResults
+simplebehav-gen --patch-coverage --coverage TestResults --out coverage-report
+```
+
+`--coverage` accepts a Cobertura XML file (`coverage.cobertura.xml`), an LCOV file (`lcov.info`), or a
+directory of those reports. Reports from several test projects are merged. `--base` overrides the
+default branch (`origin/HEAD`, then `origin/main`). `--fail-under <percent>` exits 4 when patch
+coverage is below the threshold.
+
+```
+coverage-report/
+  index.html             patch status: summary, per-file result, changed lines
+  patch-coverage.json    machine-readable form of the same result
+```
+
+Lines that the coverage report does not mention (comments, blanks, non-code files) are listed as not
+instrumented and left out of the percentage. Deleted files are ignored. Untracked files count as added.
+
 Other `simplebehav-gen` modes: `simplebehav-gen <Tests.cs> --out <dir>` (single-file markdown) and
 `simplebehav-gen --from-spec spec.md --out <dir>` (structured markdown → test stubs).
 
@@ -178,7 +204,7 @@ Other `simplebehav-gen` modes: `simplebehav-gen <Tests.cs> --out <dir>` (single-
 | [Why SimpleBehav](docs/why.md) | The cost of a separate feature file and step bindings |
 | [Design](docs/design.md) | What the library includes, how a scenario is built, how the library is tested |
 | [Comparison](docs/comparison.md) | File, line, and token counts against Reqnroll |
-| [Glossary](docs/glossary.md) | Terms used in these pages |
+| [Glossary](docs/glossary.md) | Terms used in these pages, including patch coverage |
 | [Agent skills](docs/skills/README.md) | Skills that ship with the library |
 
 ## Packages
