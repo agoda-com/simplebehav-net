@@ -91,6 +91,64 @@ public class CheckoutTests : IScenarioDefaults
 `WithAuthenticatedUser()` and `WithPopulatedInventory()` apply to every test in the class.
 Scenario-specific setups (`Orders.ValidCard`) are added inline.
 
+### Group Playwright page setup in one Given
+
+If two preconditions need to register scripts or routes on the same page, put
+their settings into one test-owned page setup object. The object is a memento:
+it stores the settings you want to apply, not a record of what Playwright has
+already registered. Pass it to `Given` once before the action opens the page.
+
+```csharp
+using Microsoft.Playwright;
+using NUnit.Framework;
+using SimpleBehav;
+using SimpleBehav.NUnit;
+using static SimpleBehav.Spec;
+
+[PlaywrightScenario]
+public class CheckoutSetupTests
+{
+	private sealed record CheckoutSetup(string Locale, string Currency) : IPlaywrightSetup
+	{
+		public string Label => "checkout has a locale and currency";
+
+		public void Apply(SetupContext context)
+		{
+			context.AddInitScript($"window.checkoutLocale = {System.Text.Json.JsonSerializer.Serialize(Locale)};");
+			context.AddInitScript($"window.checkoutCurrency = {System.Text.Json.JsonSerializer.Serialize(Currency)};");
+			context.MockRoute("**/checkout", route => route.FulfillAsync(new()
+			{
+				ContentType = "text/html",
+				Body = """
+					<p id="preferences"></p>
+					<script>
+						document.querySelector('#preferences').textContent =
+							window.checkoutLocale + ' / ' + window.checkoutCurrency;
+					</script>
+					""",
+			}));
+		}
+	}
+
+	[Test]
+	public async Task CheckoutShowsConfiguredPreferences()
+	{
+		await Scenario()
+			.Given(new CheckoutSetup("en-US", "USD"))
+			.When<IPage>("the shopper opens checkout", async page =>
+			{
+				await page.GotoAsync("https://simplebehav.test/checkout");
+			})
+			.Then("checkout shows the locale and currency", See.TextVisible("en-US / USD"));
+	}
+}
+```
+
+Keep the page registrations together, including any that would otherwise come
+from `IScenarioDefaults`. The DSL does not merge separate `Given` calls. When
+you split registrations across multiple Playwright setups, the adapter can
+register earlier scripts or routes again.
+
 ### Artifact output
 
 Reports are published one page per test file, in a tree that mirrors the test source layout:
