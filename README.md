@@ -211,7 +211,8 @@ Other `simplebehav-gen` modes: `simplebehav-gen <Tests.cs> --out <dir>` (single-
 | Page | What it covers |
 |---|---|
 | [Why SimpleBehav](docs/why.md) | The cost of a separate feature file and step bindings |
-| [Design](docs/design.md) | What the library includes, how a scenario is built, how the library is tested |
+| [Design](docs/design.md) | What the library includes, how a scenario is built, how the library is tested. Read this before contributing. |
+| [Agent instructions](AGENTS.md) | How to contribute. Start with the design page. |
 | [Comparison](docs/comparison.md) | File, line, and token counts against Reqnroll |
 | [Glossary](docs/glossary.md) | Terms used in these pages, including patch coverage |
 | [Agent skills](docs/skills/README.md) | Skills that ship with the library |
