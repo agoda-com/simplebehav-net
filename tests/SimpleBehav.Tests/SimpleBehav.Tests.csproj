@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\build\dotnet.props" />
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -27,4 +28,5 @@
     <ProjectReference Include="..\..\LivingDoc\dotnet\SimpleBehav.SpecGen\SimpleBehav.SpecGen.csproj" />
   </ItemGroup>
 
+  <Import Project="..\..\build\dotnet.targets" />
 </Project>

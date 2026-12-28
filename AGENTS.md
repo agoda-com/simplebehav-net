@@ -12,6 +12,8 @@ Read [docs/design.md](docs/design.md) before changing this repository. That page
 
 ## Layout
 
+The repository is organized by capability. Shared build files live in `build/`.
+
 | Path | Role |
 |---|---|
 | `DSL/dotnet`, `DSL/kotlin`, `DSL/typescript` | Polyglot DSL |
@@ -20,13 +22,17 @@ Read [docs/design.md](docs/design.md) before changing this repository. That page
 | `Ktor/kotlin` | Kotlin host adapter |
 | `LivingDoc/dotnet/SimpleBehav.SpecGen` | C# tooling: living docs, patch coverage, stubs, Confluence |
 | `tests/SimpleBehav.Tests` | .NET unit and acceptance tests |
+| `build/` | Shared build: Kotlin Gradle root, .NET package props, helper scripts |
+| `SimpleBehav.sln` | IDE solution. Stays at the root. |
 | `.agents/skills/` | Skills for turning flow notes into scenarios |
+
+Kotlin `build.gradle.kts` files and Node `package.json` files stay with their projects.
 
 ## Checks
 
 ```
 dotnet test SimpleBehav.sln
-(cd kotlin && ./gradlew test --no-daemon && ./gradlew :simplebehav-playwright:browserTest --no-daemon)
+(cd build/kotlin && ./gradlew test --no-daemon && ./gradlew :simplebehav-playwright:browserTest --no-daemon)
 (cd DSL/typescript && npm install && npm run build && npm test)
 (cd Playwright/typescript && npm install && npx tsc --noEmit && npm run test:browser)
 ```
@@ -35,7 +41,7 @@ Patch coverage, when the change touches instrumentable source:
 
 ```
 dotnet test --collect:"XPlat Code Coverage" --results-directory TestResults
-(cd kotlin && ./gradlew :koverXmlReport)
+(cd build/kotlin && ./gradlew :koverXmlReport)
 (cd DSL/typescript && npm run test:coverage)
 (cd Playwright/typescript && npm run test:coverage)
 simplebehav-gen --patch-coverage --coverage coverage-in --out coverage-report

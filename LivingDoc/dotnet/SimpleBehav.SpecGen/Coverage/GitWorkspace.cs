@@ -118,8 +118,20 @@ public sealed class GitWorkspace
         }
     }
 
-    private static bool IsGenerated(string relative) =>
-        relative.Split('/').Any(part => part is "bin" or "obj" or "node_modules" or "dist" or "build" or ".gradle" or ".kotlin" or "TestResults" or "coverage-report");
+    private static bool IsGenerated(string relative)
+    {
+        var parts = relative.Split('/');
+        if (parts.Length > 1 && parts[0] == "build" && parts[1] == "out") return true;
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var part = parts[i];
+            if (part is "bin" or "obj" or "node_modules" or "dist" or ".gradle" or ".kotlin" or "TestResults" or "coverage-report" or "coverage-in")
+                return true;
+            // Gradle writes a build/ directory beside each project. The repository build folder is source.
+            if (part == "build" && i > 0) return true;
+        }
+        return false;
+    }
 
     private bool Exists(string gitRef) => TryRun("rev-parse", "--verify", "--quiet", gitRef + "^{commit}") is not null;
 

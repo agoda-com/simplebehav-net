@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\..\build\dotnet.props" />
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -17,4 +18,5 @@
     <ProjectReference Include="..\..\..\DSL\dotnet\SimpleBehav.Polyglot\SimpleBehav.Polyglot.csproj" />
   </ItemGroup>
 
+  <Import Project="..\..\..\build\dotnet.targets" />
 </Project>

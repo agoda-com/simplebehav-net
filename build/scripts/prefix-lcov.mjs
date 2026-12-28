@@ -9,7 +9,7 @@ if (!file || !prefix) {
   process.exit(1);
 }
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const normalized = prefix.replace(/\\/g, "/").replace(/\/$/, "");
 const packageDir = resolve(repoRoot, normalized);
 const text = await readFile(file, "utf8");

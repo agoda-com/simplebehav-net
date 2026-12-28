@@ -167,7 +167,7 @@ public static class PatchCoverage
         if (normalized.StartsWith("Playwright/", StringComparison.OrdinalIgnoreCase)
             || normalized.StartsWith("Ktor/", StringComparison.OrdinalIgnoreCase)) return "adapter";
         if (normalized.StartsWith("LivingDoc/", StringComparison.OrdinalIgnoreCase)
-            || normalized.StartsWith("scripts/", StringComparison.OrdinalIgnoreCase)) return "tooling";
+            || normalized.StartsWith("build/", StringComparison.OrdinalIgnoreCase)) return "tooling";
         return "other";
     }
 

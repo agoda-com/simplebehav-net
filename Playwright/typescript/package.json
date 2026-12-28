@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test:browser": "tsx --test test/**/*.browser.test.ts",
-    "test:coverage": "mkdir -p coverage && node --import tsx --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test test/**/*.browser.test.ts && node ../../scripts/prefix-lcov.mjs coverage/lcov.info Playwright/typescript"
+    "test:coverage": "mkdir -p coverage && node --import tsx --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test test/**/*.browser.test.ts && node ../../build/scripts/prefix-lcov.mjs coverage/lcov.info Playwright/typescript"
   },
   "dependencies": {
     "playwright": "1.49.0",

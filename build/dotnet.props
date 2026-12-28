@@ -13,7 +13,5 @@
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <PackageTags>playwright;bdd;testing;simplebehav</PackageTags>
   </PropertyGroup>
-  <ItemGroup Condition="'$(IsPackable)' == 'true'">
-    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="" />
-  </ItemGroup>
 </Project>
+

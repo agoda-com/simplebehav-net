@@ -26,7 +26,7 @@ product writes a prompt ─▶ agent writes the scenario ─▶ CI runs it ─�
 | Kotlin and TypeScript implementations emitting the same artifact formats (`bundle.json`, `cucumber.json`, suite `index.html`) | ✅ shipped |
 | Living documentation generated from Kotlin and TypeScript source | ✅ shipped |
 
-The Given / When / Then chain is the same in each language. Each language keeps its own build root: `SimpleBehav.sln` for C#, `kotlin/` for Kotlin (the DSL, the Playwright adapter, and a Ktor host adapter), and `package.json` projects under `DSL/typescript` and `Playwright/typescript`. `simplebehav-gen --livingdoc` reads `.cs`, `.kt`, and `.ts` test files.
+The Given / When / Then chain is the same in each language. The repository is organized by capability: `DSL`, `Playwright`, `Ktor`, and `LivingDoc`. Shared build files live in `build/`. `SimpleBehav.sln` stays at the root for the IDE. The Kotlin Gradle root is `build/kotlin`. Node `package.json` files stay with `DSL/typescript` and `Playwright/typescript`. `simplebehav-gen --livingdoc` reads `.cs`, `.kt`, and `.ts` test files.
 
 Why this suits agents: no step-binding layer to get wrong, about half the tokens per scenario of
 Gherkin ([comparison](docs/comparison.md)), and the C# compiler validates the structure
@@ -176,7 +176,7 @@ stays feature-equivalent only when each language's patch is covered.
 
 ```
 dotnet test --collect:"XPlat Code Coverage" --results-directory TestResults
-(cd kotlin && ./gradlew :koverXmlReport)
+(cd build/kotlin && ./gradlew :koverXmlReport)
 (cd DSL/typescript && npm run test:coverage)
 simplebehav-gen --patch-coverage --coverage coverage-in --out coverage-report
 ```
@@ -244,4 +244,4 @@ The `SimpleBehav` package also ships [Agent Skills](https://agentskills.io/speci
 
 NuGet restore cannot copy files into that directory. The package imports a build target that does it on the next build, including when `SimpleBehav` is only a transitive dependency. The skills land in the git repo root at `.agents/skills/`.
 
-A skill folder that already has a `SKILL.md` is left as it is, so the agent keeps reading the repo's copy. A copy this package installed is refreshed on later builds until someone edits it; the edit is then left in place. The installed file ends with a `simplebehav-skill-source: nuget:SimpleBehav` marker so the agent can see it came from the package. Each installed folder gets a `.gitignore` so the generated instructions stay out of source control. Commit those `.gitignore` files. Set `EnableEmbeddedAgentSkills` to `false` in the project or `Directory.Build.props` to skip the copy.
+A skill folder that already has a `SKILL.md` is left as it is, so the agent keeps reading the repo's copy. A copy this package installed is refreshed on later builds until someone edits it; the edit is then left in place. The installed file ends with a `simplebehav-skill-source: nuget:SimpleBehav` marker so the agent can see it came from the package. Each installed folder gets a `.gitignore` so the generated instructions stay out of source control. Commit those `.gitignore` files. Set `EnableEmbeddedAgentSkills` to `false` in the project or `build/dotnet.props` to skip the copy.

@@ -1,4 +1,5 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\..\build\dotnet.props" />
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -24,4 +25,5 @@
     <None Include="build\skill.gitignore" Pack="true" PackagePath="buildTransitive\skill.gitignore" />
   </ItemGroup>
 
+  <Import Project="..\..\..\build\dotnet.targets" />
 </Project>

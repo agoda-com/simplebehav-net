@@ -25,6 +25,14 @@ SimpleBehav is a thin DSL over a test runner and a system-under-test adapter. On
 - Pact contracts remain the mechanism for downstream service stubbing.
 - A static host (for example GitHub Pages) is available for the repo.
 
+## Layout
+
+The repository is organized by capability. `DSL`, `Playwright`, `Ktor`, and `LivingDoc` are the
+capabilities. `build/` holds the shared build: the Kotlin Gradle root, the .NET package props, and
+helper scripts. `SimpleBehav.sln` stays at the root so an IDE can open the C# projects. Kotlin
+`build.gradle.kts` files and Node `package.json` files stay with their projects, because those tools
+read them there.
+
 ## Architecture
 
 ```text
@@ -114,10 +122,12 @@ public class MinMaxRateSettingTests : IScenarioDefaults
 
 ## Polyglot DSL and patch coverage
 
-SimpleBehav is feature-equivalent across C#, Kotlin, and TypeScript. Polyglot support lives in the
-DSL: `DSL/dotnet`, `DSL/kotlin`, and `DSL/typescript` implement the same Given / When / Then chain
-and artifact format. `DSL/dotnet/SimpleBehav.Polyglot` reads that chain from `.cs`, `.kt`, and `.ts`
-test source.
+The capability comes first: a scenario can be written, run, and documented in C#, Kotlin, and
+TypeScript, and a DSL change is complete only when each language has that behavior and tests hit
+the changed lines. SimpleBehav is feature-equivalent across those languages. Polyglot support lives
+in the DSL: `DSL/dotnet`, `DSL/kotlin`, and `DSL/typescript` implement the same Given / When / Then
+chain and artifact format. `DSL/dotnet/SimpleBehav.Polyglot` reads that chain from `.cs`, `.kt`, and
+`.ts` test source.
 
 Living documentation, patch coverage, stub generation, and Confluence publishing are C# tooling in
 `LivingDoc/dotnet/SimpleBehav.SpecGen`. They call the polyglot reader. They are not reimplemented in

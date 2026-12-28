@@ -51,7 +51,7 @@ jobs:
       - name: Pack
         id: pack
         run: |
-          prefix=$(sed -n 's:.*<VersionPrefix>\([^<]*\)</VersionPrefix>.*:\1:p' Directory.Build.props)
+          prefix=$(sed -n 's:.*<VersionPrefix>\([^<]*\)</VersionPrefix>.*:\1:p' build/dotnet.props)
           if [ "$GITHUB_REF" = "refs/heads/main" ]; then
             version="${prefix}.${GITHUB_RUN_NUMBER}"
           else
@@ -78,7 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: kotlin
+        working-directory: build/kotlin
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -95,7 +95,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-kotlin
-          path: kotlin/build/reports/kover/report.xml
+          path: build/kotlin/build/reports/kover/report.xml
 
   typescript:
     name: TypeScript

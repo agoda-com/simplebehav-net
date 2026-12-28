@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "tsx --test test/**/*.test.ts",
-    "test:coverage": "mkdir -p coverage && node --import tsx --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test test/**/*.test.ts && node ../../scripts/prefix-lcov.mjs coverage/lcov.info DSL/typescript"
+    "test:coverage": "mkdir -p coverage && node --import tsx --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test test/**/*.test.ts && node ../../build/scripts/prefix-lcov.mjs coverage/lcov.info DSL/typescript"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
