@@ -2,7 +2,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
-namespace SimpleBehav.Polyglot;
+namespace SimpleBehav.SpecGen;
 
 /// <param name="TypeArg">
 /// Generic type on the call when present (e.g. <c>CheckoutPage</c> from <c>.When&lt;CheckoutPage&gt;(...)</c>).
