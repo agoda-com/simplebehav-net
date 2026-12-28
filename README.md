@@ -91,6 +91,162 @@ public class CheckoutTests : IScenarioDefaults
 `WithAuthenticatedUser()` and `WithPopulatedInventory()` apply to every test in the class.
 Scenario-specific setups (`Orders.ValidCard`) are added inline.
 
+### Group Playwright page setup in one Given
+
+If two preconditions need to register scripts or routes on the same page, put
+their settings into one test-owned page setup object. The object is a memento:
+it stores the settings you want to apply, not a record of what Playwright has
+already registered. Pass it to `Given` once before the action opens the page.
+
+Keep the page registrations together, including any that would otherwise come
+from fixture defaults. The DSL does not merge separate `Given` calls. When
+you split registrations across multiple Playwright setups, the adapter can
+register earlier scripts or routes again.
+
+#### C# (NUnit)
+
+```csharp
+using Microsoft.Playwright;
+using NUnit.Framework;
+using SimpleBehav;
+using SimpleBehav.NUnit;
+using static SimpleBehav.Spec;
+
+[PlaywrightScenario]
+public class CheckoutSetupTests
+{
+	private sealed record CheckoutSetup(string Locale, string Currency) : IPlaywrightSetup
+	{
+		public string Label => "checkout has a locale and currency";
+
+		public void Apply(SetupContext context)
+		{
+			context.AddInitScript($"window.checkoutLocale = {System.Text.Json.JsonSerializer.Serialize(Locale)};");
+			context.AddInitScript($"window.checkoutCurrency = {System.Text.Json.JsonSerializer.Serialize(Currency)};");
+			context.MockRoute("**/checkout", route => route.FulfillAsync(new()
+			{
+				ContentType = "text/html",
+				Body = """
+					<p id="preferences"></p>
+					<script>
+						document.querySelector('#preferences').textContent =
+							window.checkoutLocale + ' / ' + window.checkoutCurrency;
+					</script>
+					""",
+			}));
+		}
+	}
+
+	[Test]
+	public async Task CheckoutShowsConfiguredPreferences()
+	{
+		await Scenario()
+			.Given(new CheckoutSetup("en-US", "USD"))
+			.When<IPage>("the shopper opens checkout", async page =>
+			{
+				await page.GotoAsync("https://simplebehav.test/checkout");
+			})
+			.Then("checkout shows the locale and currency", See.TextVisible("en-US / USD"));
+	}
+}
+```
+
+#### Kotlin (JUnit)
+
+```kotlin
+import com.microsoft.playwright.Page
+import com.microsoft.playwright.Route
+import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.Test
+import simplebehav.Spec
+import simplebehav.playwright.PlaywrightScenario
+import simplebehav.playwright.PlaywrightSetup
+import simplebehav.playwright.PlaywrightSetupContext
+import simplebehav.playwright.See
+
+@Tag("browser")
+@PlaywrightScenario
+class CheckoutSetupTest {
+	private data class CheckoutSetup(val localeScript: String, val currencyScript: String) : PlaywrightSetup {
+		override val label = "checkout has a locale and currency"
+
+		override fun apply(context: PlaywrightSetupContext) {
+			context.addInitScript(localeScript)
+			context.addInitScript(currencyScript)
+			context.mockRoute("**/checkout") { route ->
+				route.fulfill(Route.FulfillOptions().setContentType("text/html").setBody("""
+					<p id="preferences"></p>
+					<script>
+						document.querySelector('#preferences').textContent =
+							window.checkoutLocale + ' / ' + window.checkoutCurrency;
+					</script>
+				""".trimIndent()))
+			}
+		}
+	}
+
+	@Test
+	fun checkoutShowsConfiguredPreferences() = runBlocking {
+		Spec.scenario()
+			.given(CheckoutSetup("window.checkoutLocale = 'en-US';", "window.checkoutCurrency = 'USD';"))
+			.When<Page>("the shopper opens checkout") { it.navigate("https://simplebehav.test/checkout") }
+			.then("checkout shows the locale and currency", See.textVisible("en-US / USD"))
+			.run()
+	}
+}
+```
+
+#### TypeScript (Node.js)
+
+```typescript
+import test from "node:test";
+import type { Page } from "playwright";
+import { Spec } from "simplebehav";
+import { configurePage, openBrowser, See, type PlaywrightSetup } from "simplebehav-playwright";
+
+function checkoutSetup(locale: string, currency: string): PlaywrightSetup {
+	return {
+		label: "checkout has a locale and currency",
+		apply(context) {
+			context.addInitScript(`window.checkoutLocale = ${JSON.stringify(locale)};`);
+			context.addInitScript(`window.checkoutCurrency = ${JSON.stringify(currency)};`);
+			context.mockRoute("**/checkout", (route) => route.fulfill({
+				contentType: "text/html",
+				body: `<p id="preferences"></p>
+					<script>
+						document.querySelector('#preferences').textContent =
+							window.checkoutLocale + ' / ' + window.checkoutCurrency;
+					</script>`,
+			}));
+		},
+	};
+}
+
+class CheckoutPage {
+	constructor(private readonly page: Page) {}
+
+	async open(): Promise<void> {
+		await this.page.goto("https://simplebehav.test/checkout");
+	}
+}
+
+test("checkout shows configured preferences", async () => {
+	const browser = await openBrowser();
+	try {
+		const page = await browser.newPage();
+		configurePage(page, "CheckoutSetupTest", ["CheckoutSetupTest"]);
+		await Spec.scenario("checkout shows configured preferences")
+			.given(checkoutSetup("en-US", "USD"))
+			.when("the shopper opens checkout", CheckoutPage, (checkout) => checkout.open())
+			.then("checkout shows the locale and currency", See.textVisible("en-US / USD"))
+			.run();
+	} finally {
+		await browser.close();
+	}
+});
+```
+
 ### Artifact output
 
 Reports are published one page per test file, in a tree that mirrors the test source layout:
