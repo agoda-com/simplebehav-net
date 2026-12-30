@@ -34,7 +34,9 @@ public static class UnifiedDiff
                 continue;
             }
 
-            if (raw.StartsWith("+++ ", StringComparison.Ordinal))
+            // A file header appears only before the first hunk. Inside a hunk, an added
+            // line such as "++ counter" is written as "+++ counter".
+            if (!inHunk && raw.StartsWith("+++ ", StringComparison.Ordinal))
             {
                 Flush();
                 current = ParsePlusPath(raw[4..]);

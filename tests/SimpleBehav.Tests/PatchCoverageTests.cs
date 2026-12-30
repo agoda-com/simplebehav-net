@@ -160,6 +160,26 @@ public class PatchCoverageTests
     }
 
     [Test]
+    public void UnifiedDiff_TreatsPlusPlusPlusInsideAHunkAsAnAddedLine()
+    {
+        const string diff = """
+            diff --git a/src/Calc.cs b/src/Calc.cs
+            --- a/src/Calc.cs
+            +++ b/src/Calc.cs
+            @@ -4,0 +5 @@
+            +++ counter
+            @@ -8,0 +10 @@
+            +int y = 2;
+            """;
+
+        var files = UnifiedDiff.Parse(diff);
+
+        Assert.That(files, Has.Count.EqualTo(1));
+        Assert.That(files[0].Path, Is.EqualTo("src/Calc.cs"));
+        Assert.That(files[0].Lines, Is.EqualTo(new[] { 5, 10 }));
+    }
+
+    [Test]
     public void Compute_ScoresOnlyInstrumentableChangedLines()
     {
         var coverage = CoberturaParser.Parse(Cobertura);
