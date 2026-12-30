@@ -7,6 +7,13 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 plugins {
     kotlin("jvm") version "2.1.0" apply false
     kotlin("plugin.serialization") version "2.1.0" apply false
+    id("org.jetbrains.kotlinx.kover") version "0.9.1"
+}
+
+dependencies {
+    kover(project(":simplebehav-dsl"))
+    kover(project(":simplebehav-playwright"))
+    kover(project(":simplebehav-ktor"))
 }
 
 subprojects {

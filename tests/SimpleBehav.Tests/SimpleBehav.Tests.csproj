@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\build\dotnet.props" />
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
@@ -23,7 +24,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Playwright\dotnet\SimpleBehav.NUnit\SimpleBehav.NUnit.csproj" />
     <ProjectReference Include="..\..\Playwright\dotnet\SimpleBehav.Playwright\SimpleBehav.Playwright.csproj" />
+    <ProjectReference Include="..\..\DSL\dotnet\SimpleBehav.Polyglot\SimpleBehav.Polyglot.csproj" />
     <ProjectReference Include="..\..\LivingDoc\dotnet\SimpleBehav.SpecGen\SimpleBehav.SpecGen.csproj" />
   </ItemGroup>
 
+  <Import Project="..\..\build\dotnet.targets" />
 </Project>

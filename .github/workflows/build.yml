@@ -40,12 +40,18 @@ jobs:
         run: pwsh tests/SimpleBehav.Tests/bin/Release/net8.0/playwright.ps1 install chromium --with-deps
 
       - name: Test
-        run: dotnet test SimpleBehav.sln --no-build --configuration Release
+        run: dotnet test SimpleBehav.sln --no-build --configuration Release --collect:"XPlat Code Coverage" --results-directory TestResults
+
+      - name: Publish .NET coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-dotnet
+          path: TestResults
 
       - name: Pack
         id: pack
         run: |
-          prefix=$(sed -n 's:.*<VersionPrefix>\([^<]*\)</VersionPrefix>.*:\1:p' Directory.Build.props)
+          prefix=$(sed -n 's:.*<VersionPrefix>\([^<]*\)</VersionPrefix>.*:\1:p' build/dotnet.props)
           if [ "$GITHUB_REF" = "refs/heads/main" ]; then
             version="${prefix}.${GITHUB_RUN_NUMBER}"
           else
@@ -72,7 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: kotlin
+        working-directory: build/kotlin
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -83,6 +89,13 @@ jobs:
         run: ./gradlew test --no-daemon
       - name: Browser test
         run: ./gradlew :simplebehav-playwright:browserTest --no-daemon
+      - name: Coverage
+        run: ./gradlew :koverXmlReport --no-daemon
+      - name: Publish Kotlin coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-kotlin
+          path: build/kotlin/build/reports/kover/report.xml
 
   typescript:
     name: TypeScript
@@ -94,13 +107,66 @@ jobs:
           node-version: 22
       - name: Test DSL
         working-directory: DSL/typescript
-        run: npm install && npm test && npm run build
+        run: npm install && npm run build && npm run test:coverage
       - name: Typecheck Playwright
         working-directory: Playwright/typescript
         run: npm install && npx tsc --noEmit
       - name: Browser test
         working-directory: Playwright/typescript
-        run: npx playwright install chromium && npm run test:browser
+        run: npx playwright install chromium && npm run test:coverage
+      - name: Publish TypeScript coverage
+        run: |
+          mkdir -p coverage-out
+          cp DSL/typescript/coverage/lcov.info coverage-out/dsl-lcov.info
+          cp Playwright/typescript/coverage/lcov.info coverage-out/playwright-lcov.info
+      - name: Upload TypeScript coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-typescript
+          path: coverage-out
+
+  patch-coverage:
+    needs: [build, kotlin, typescript]
+    name: Patch coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Download .NET coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-dotnet
+          path: coverage-in/dotnet
+
+      - name: Download Kotlin coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-kotlin
+          path: coverage-in/kotlin
+
+      - name: Download TypeScript coverage
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-typescript
+          path: coverage-in/typescript
+
+      - name: Score patch coverage
+        run: |
+          git fetch origin main
+          dotnet run --project LivingDoc/dotnet/SimpleBehav.SpecGen --configuration Release -- \
+            --patch-coverage --coverage coverage-in --out coverage-report --base origin/main --repo .
+
+      - name: Publish patch coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: patch-coverage
+          path: coverage-report
 
   deploy:
     needs: build

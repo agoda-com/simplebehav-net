@@ -25,6 +25,14 @@ SimpleBehav is a thin DSL over a test runner and a system-under-test adapter. On
 - Pact contracts remain the mechanism for downstream service stubbing.
 - A static host (for example GitHub Pages) is available for the repo.
 
+## Layout
+
+The repository is organized by capability. `DSL`, `Playwright`, `Ktor`, and `LivingDoc` are the
+capabilities. `build/` holds the shared build: the Kotlin Gradle root, the .NET package props, and
+helper scripts. `SimpleBehav.sln` stays at the root so an IDE can open the C# projects. Kotlin
+`build.gradle.kts` files and Node `package.json` files stay with their projects, because those tools
+read them there.
+
 ## Architecture
 
 ```text
@@ -111,3 +119,36 @@ public class MinMaxRateSettingTests : IScenarioDefaults
 **Contract tests.** The library itself has no Pact contracts. Consumer-side Pact usage (downstream stub lifecycle) is validated via the MinMaxRateSetting proof of concept and documented in the migration guide.
 
 **Feature flags.** None. The library has no feature-flag dependency. Adoption is opt-in per team.
+
+## Polyglot DSL and patch coverage
+
+The capability comes first: a scenario can be written, run, and documented in C#, Kotlin, and
+TypeScript, and a DSL change is complete only when each language has that behavior and tests hit
+the changed lines. SimpleBehav is feature-equivalent across those languages. Polyglot support lives
+in the DSL: `DSL/dotnet`, `DSL/kotlin`, and `DSL/typescript` implement the same Given / When / Then
+chain and artifact format. `DSL/dotnet/SimpleBehav.Polyglot` reads that chain from `.cs`, `.kt`, and
+`.ts` test source.
+
+Living documentation, patch coverage, stub generation, and Confluence publishing are C# tooling in
+`LivingDoc/dotnet/SimpleBehav.SpecGen`. They call the polyglot reader. They are not reimplemented in
+Kotlin or TypeScript.
+
+A DSL change is complete when each language implements it and tests hit the changed lines in that
+language. Living documentation already uses one generator for `.cs`, `.kt`, and `.ts`. Patch coverage
+follows the same shape:
+
+1. Each language test run writes line coverage. .NET writes Cobertura (`coverlet`). Kotlin writes
+   JaCoCo XML (Kover; Kover does not emit Cobertura or LCOV). TypeScript writes LCOV (Node test
+   coverage).
+2. `simplebehav-gen --patch-coverage` merges those reports into one line-hit index. Paths match by
+   suffix, so `simplebehav/Spec.kt` scores `DSL/kotlin/src/main/kotlin/simplebehav/Spec.kt`.
+3. The merged index is scored against the git diff to the default branch.
+4. The report shows overall patch status and per-language patch status for csharp, kotlin, and
+   typescript.
+
+When adding a DSL feature, implement it in `DSL/dotnet`, `DSL/kotlin`, and `DSL/typescript`, cover
+each language with tests, collect all three coverage reports, and read the DSL language patch
+status. A language whose changed DSL lines were not hit shows as uncovered even if the other
+languages are fully covered. `--fail-under` uses the same rule for DSL languages: a DSL language
+below the threshold fails the check even when the combined percentage is high. Tooling changes stay
+in the overall score and do not create a Kotlin or TypeScript gap.

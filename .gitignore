@@ -2,10 +2,16 @@
 [Bb]in/
 [Oo]bj/
 
-# Gradle
+# Gradle output. The repository build folder is source.
 .gradle/
 .kotlin/
-build/
+**/build/
+!/build/
+!/build/**
+/build/**/build/
+/build/**/.gradle/
+/build/**/.kotlin/
+/build/out/
 
 # Node
 node_modules/
@@ -13,6 +19,12 @@ dist/
 
 # Test artifacts
 artifacts/
+TestResults/
+coverage-report/
+coverage-in/
+coverage-out/
+coverage/
+**/coverage/
 
 # Playwright driver cache
 .playwright/

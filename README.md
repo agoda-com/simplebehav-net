@@ -20,12 +20,13 @@ product writes a prompt ─▶ agent writes the scenario ─▶ CI runs it ─�
 | Per-scenario result + Playwright trace, one report page per test file | ✅ shipped |
 | **Living documentation** generated from test source, published as a static site | ✅ shipped |
 | Pass/fail on the living doc, `suite.json` manifest, and a "changes since baseline" list (added / removed / reworded / now failing) | ✅ shipped |
+| Patch coverage from Cobertura, LCOV, or JaCoCo, scored per language against the git diff to the default branch | ✅ shipped |
 | Visual "what changed" — step-level and screenshot diff, MR comment | 🔜 next |
 | Prompt → scenario via an MCP engine for Claude, extending missing building blocks on request | 🔜 planned |
 | Kotlin and TypeScript implementations emitting the same artifact formats (`bundle.json`, `cucumber.json`, suite `index.html`) | ✅ shipped |
 | Living documentation generated from Kotlin and TypeScript source | ✅ shipped |
 
-The Given / When / Then chain is the same in each language. Each language keeps its own build root: `SimpleBehav.sln` for C#, `kotlin/` for Kotlin (the DSL, the Playwright adapter, and a Ktor host adapter), and `package.json` projects under `DSL/typescript` and `Playwright/typescript`. `simplebehav-gen --livingdoc` reads `.cs`, `.kt`, and `.ts` test files.
+The Given / When / Then chain is the same in each language. The repository is organized by capability: `DSL`, `Playwright`, `Ktor`, and `LivingDoc`. Shared build files live in `build/`. `SimpleBehav.sln` stays at the root for the IDE. The Kotlin Gradle root is `build/kotlin`. Node `package.json` files stay with `DSL/typescript` and `Playwright/typescript`. `simplebehav-gen --livingdoc` reads `.cs`, `.kt`, and `.ts` test files.
 
 Why this suits agents: no step-binding layer to get wrong, about half the tokens per scenario of
 Gherkin ([comparison](docs/comparison.md)), and the C# compiler validates the structure
@@ -166,6 +167,40 @@ public/<latest | mr/<iid> | commit/<sha>>/
   <Assembly>/…/index.html     the evidence (traces)
 ```
 
+### Patch coverage
+
+A test run writes coverage; `simplebehav-gen --patch-coverage` scores that report against the current
+git diff to the default branch and shows patch status: which changed lines were hit, which were missed,
+and the patch coverage percentage. The same report covers C#, Kotlin, and TypeScript, so a DSL change
+stays feature-equivalent only when each language's patch is covered.
+
+```
+dotnet test --collect:"XPlat Code Coverage" --results-directory TestResults
+(cd build/kotlin && ./gradlew :koverXmlReport)
+(cd DSL/typescript && npm run test:coverage)
+simplebehav-gen --patch-coverage --coverage coverage-in --out coverage-report
+```
+
+`--coverage` accepts a Cobertura XML file (`coverage.cobertura.xml`), an LCOV file (`lcov.info`), a
+Kover/JaCoCo XML file, or a directory of those reports. Reports from several languages and test
+projects are merged. `--base` overrides the default branch (`origin/HEAD`, then `origin/main`).
+`--fail-under <percent>` exits 4 when overall patch coverage, or any DSL language with instrumentable
+changed lines, is below the threshold. Living docs and patch coverage stay C# tooling; the DSL is
+what stays feature-equivalent across C#, Kotlin, and TypeScript.
+
+When adding a DSL feature, implement it in C#, Kotlin, and TypeScript, cover each language with tests,
+and read the DSL language patch status. A language whose changed DSL lines were not hit shows as
+uncovered even if the other languages are fully covered.
+
+```
+coverage-report/
+  index.html             patch status: summary, per-language result, per-file result, changed lines
+  patch-coverage.json    machine-readable form of the same result
+```
+
+Lines that the coverage report does not mention (comments, blanks, non-code files) are listed as not
+instrumented and left out of the percentage. Deleted files are ignored. Untracked files count as added.
+
 Other `simplebehav-gen` modes: `simplebehav-gen <Tests.cs> --out <dir>` (single-file markdown) and
 `simplebehav-gen --from-spec spec.md --out <dir>` (structured markdown → test stubs).
 
@@ -176,9 +211,10 @@ Other `simplebehav-gen` modes: `simplebehav-gen <Tests.cs> --out <dir>` (single-
 | Page | What it covers |
 |---|---|
 | [Why SimpleBehav](docs/why.md) | The cost of a separate feature file and step bindings |
-| [Design](docs/design.md) | What the library includes, how a scenario is built, how the library is tested |
+| [Design](docs/design.md) | What the library includes, how a scenario is built, how the library is tested. Read this before contributing. |
+| [Agent instructions](AGENTS.md) | How to contribute. Start with the design page. |
 | [Comparison](docs/comparison.md) | File, line, and token counts against Reqnroll |
-| [Glossary](docs/glossary.md) | Terms used in these pages |
+| [Glossary](docs/glossary.md) | Terms used in these pages, including patch coverage |
 | [Agent skills](docs/skills/README.md) | Skills that ship with the library |
 
 ## Packages
@@ -208,4 +244,4 @@ The `SimpleBehav` package also ships [Agent Skills](https://agentskills.io/speci
 
 NuGet restore cannot copy files into that directory. The package imports a build target that does it on the next build, including when `SimpleBehav` is only a transitive dependency. The skills land in the git repo root at `.agents/skills/`.
 
-A skill folder that already has a `SKILL.md` is left as it is, so the agent keeps reading the repo's copy. A copy this package installed is refreshed on later builds until someone edits it; the edit is then left in place. The installed file ends with a `simplebehav-skill-source: nuget:SimpleBehav` marker so the agent can see it came from the package. Each installed folder gets a `.gitignore` so the generated instructions stay out of source control. Commit those `.gitignore` files. Set `EnableEmbeddedAgentSkills` to `false` in the project or `Directory.Build.props` to skip the copy.
+A skill folder that already has a `SKILL.md` is left as it is, so the agent keeps reading the repo's copy. A copy this package installed is refreshed on later builds until someone edits it; the edit is then left in place. The installed file ends with a `simplebehav-skill-source: nuget:SimpleBehav` marker so the agent can see it came from the package. Each installed folder gets a `.gitignore` so the generated instructions stay out of source control. Commit those `.gitignore` files. Set `EnableEmbeddedAgentSkills` to `false` in the project or `build/dotnet.props` to skip the copy.
